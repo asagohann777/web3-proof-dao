@@ -743,3 +743,126 @@ select { appearance: none; padding-right: 40px; background-image: url("data:imag
   .community-panels .card-header, .community-principles .card-body, .community-pft { padding: 20px; }
   .community-ideas > .empty-state, .community-activity > .empty-state { padding: 28px 20px; }
 }
+
+/* The same winged heart and night sky welcome members into each workspace. */
+.page-heading.cosmic-heading {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(150px, 24vw, 250px);
+  align-items: center;
+  gap: 24px;
+  overflow: hidden;
+  margin: 18px 0 26px;
+  padding: 30px 34px;
+  border: 1px solid #756095;
+  border-radius: 28px;
+  background: linear-gradient(105deg, #191638f5 0%, #372052eb 54%, #5a285c9e 100%), url('/brand/shomei-universe.webp') center 46% / cover;
+  box-shadow: 0 14px 32px #38205224;
+}
+.cosmic-heading::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 86% 46%, #f9b94b36 0%, transparent 48%), radial-gradient(circle at 58% 18%, #fff4dca3 0 1px, transparent 2px), radial-gradient(circle at 95% 78%, #ffe5aaa6 0 1px, transparent 2px);
+}
+.cosmic-heading .page-heading-copy { position: relative; min-width: 0; z-index: 1; }
+.cosmic-heading .eyebrow { color: #ffdda0; font-size: .875rem; margin-bottom: 10px; }
+.cosmic-heading h1 { color: #fff6e8; font-size: clamp(1.8rem, 3vw, 2.5rem); line-height: 1.45; text-wrap: balance; }
+.cosmic-heading .page-description { color: #f0e8f9; max-width: 620px; margin-top: 14px; line-height: 1.85; }
+.cosmic-heading .header-actions { margin-top: 22px; }
+.cosmic-heading .header-actions .button { box-shadow: 0 5px 16px #10072420; }
+.cosmic-heading .header-actions .primary { background: #b08aff; border-color: #c9adff; color: #24153f; }
+.cosmic-heading .header-actions .secondary { background: #fff8ef; border-color: #ffe6b3; color: #4b2b76; }
+.cosmic-heading .header-actions .primary:hover { background: #c5a9ff; }
+.cosmic-heading .header-actions .secondary:hover { background: #ffe9c7; }
+.page-heading-art { position: relative; min-width: 0; pointer-events: none; }
+.page-heading-art img { display: block; width: 100%; height: auto; filter: drop-shadow(0 0 20px #ffb93655); }
+
+/* Distinct, readable colours turn the operations page into a clear control room. */
+.page-admin .admin-founder-card {
+  border-color: #bda3e9;
+  background: linear-gradient(115deg, #eee3ff, #fff6eb);
+  box-shadow: 0 7px 22px #6742970d;
+}
+.page-admin .admin-founder-card h2 { color: #503077; }
+.page-admin .admin-founder-card .muted { color: #59436f; }
+.page-admin .admin-status-card { --panel-accent: #7b4cc8; --panel-heading: #eadcff; --panel-ink: #482475; --panel-canvas: #fcf9ff; }
+.page-admin .admin-bonus-card { --panel-accent: #d79221; --panel-heading: #ffe7a8; --panel-ink: #6c4310; --panel-canvas: #fffdf6; }
+.page-admin .admin-members-card { --panel-accent: #248c79; --panel-heading: #cff2e5; --panel-ink: #185b4e; --panel-canvas: #f9fffc; }
+.page-admin .admin-unsettled-card { --panel-accent: #387bc3; --panel-heading: #d8eaff; --panel-ink: #204c80; --panel-canvas: #f9fcff; }
+.page-admin .admin-activity-card { --panel-accent: #9d5aab; --panel-heading: #f2def5; --panel-ink: #693471; --panel-canvas: #fffaff; }
+.page-admin :is(.admin-status-card, .admin-bonus-card, .admin-members-card, .admin-unsettled-card, .admin-activity-card) {
+  border-color: color-mix(in srgb, var(--panel-accent) 30%, white);
+  border-top: 4px solid var(--panel-accent);
+  border-radius: 23px;
+  background: var(--panel-canvas);
+  box-shadow: 0 8px 24px #3f28640a;
+}
+.page-admin :is(.admin-status-card, .admin-bonus-card, .admin-members-card, .admin-unsettled-card, .admin-activity-card) > .card-header {
+  background: var(--panel-heading);
+  border-bottom-color: color-mix(in srgb, var(--panel-accent) 20%, white);
+}
+.page-admin :is(.admin-status-card, .admin-bonus-card, .admin-members-card, .admin-unsettled-card, .admin-activity-card) > .card-header h2,
+.page-admin :is(.admin-status-card, .admin-bonus-card, .admin-members-card, .admin-unsettled-card, .admin-activity-card) > .card-header > svg { color: var(--panel-ink); }
+.page-admin .admin-status-card .state-date { color: #58318a; }
+.page-admin .admin-bonus-card .budget-row strong { color: #77470d; font-size: 1.0625rem; font-weight: 750; }
+.page-admin .admin-bonus-card .budget-row { border-bottom-color: #edd9ad; }
+.page-admin .admin-members-card .empty-icon { color: #19715f; background: #d5f3e8; }
+.page-admin .admin-unsettled-card .empty-icon { color: #2862a4; background: #dfedff; }
+.page-admin .admin-activity-card .empty-icon { color: #82478e; background: #f0dff5; }
+.page-admin .admin-members-card .empty-title { color: #245f52; }
+.page-admin .admin-unsettled-card .empty-title { color: #285486; }
+.page-admin .admin-activity-card .empty-title { color: #74407d; }
+.page-admin .review-card { border-bottom-color: #d4e7e1; }
+.page-admin > .notice { border-color: #c3d5f0; background: #eaf3ff; color: #345176; }
+
+/* Reward categories keep their own colour, without relying on colour alone. */
+.reward-budget-section { border-color: #cbb7e8; background: #fcfaff; }
+.reward-budget-section > .card-header { background: linear-gradient(110deg, #53358c, #8051b8); border-bottom: 0; }
+.reward-budget-section > .card-header h2 { color: #fff; }
+.reward-budget-section > .card-header .eyebrow { color: #ffdea6; }
+.reward-budget-section > .card-header > svg { color: #f4d694; }
+.reward-budget-section > .card-header .tag { background: #ffffffeb; color: #53317e; }
+.reward-budget.acquisition { background: linear-gradient(150deg, #dbedff, #f1f8ff); border-color: #aecdec; border-top: 4px solid #4c8ed3; }
+.reward-budget.contribution { background: linear-gradient(150deg, #eadeff, #f8f3ff); border-color: #c9afea; border-top: 4px solid #9962d0; }
+.reward-budget.reserve { background: linear-gradient(150deg, #ffe7aa, #fff8e5); border-color: #e9c779; border-top: 4px solid #d79c2e; }
+.reward-budget.acquisition h3, .reward-budget.acquisition .reward-cap, .reward-budget.acquisition dd { color: #245b92; }
+.reward-budget.contribution h3, .reward-budget.contribution .reward-cap, .reward-budget.contribution dd { color: #65369a; }
+.reward-budget.reserve h3, .reward-budget.reserve .reward-cap, .reward-budget.reserve dd { color: #765014; }
+.reward-budget.acquisition dt { color: #46627f; }
+.reward-budget.contribution dt { color: #65517c; }
+.reward-budget.reserve dt { color: #756037; }
+.reward-budget .reward-cap { font-size: clamp(1.4rem, 2.4vw, 1.75rem); font-weight: 800; }
+.reward-budget dd { font-weight: 650; }
+.reward-budget-section .reward-total-row { border-top-color: #ddd0ed; }
+.reward-budget-section .reward-total-row strong { color: #573482; }
+.expenses-section { border-color: #accdd9; background: #fbfeff; }
+.expenses-section > .card-header { background: linear-gradient(110deg, #244c68, #357c8e); border-bottom: 0; }
+.expenses-section > .card-header h2 { color: #fff; }
+.expenses-section > .card-header .eyebrow { color: #c8f6ee; }
+.expenses-section > .card-header > svg { color: #cfefe5; }
+.expenses-section .budget-value { color: #215a77; }
+.expenses-section .budget-row strong { color: #295c74; }
+.expenses-section .budget-meter { background: #dcebf0; }
+.expenses-section .budget-meter > span, .expenses-section .budget-meter > div { background: linear-gradient(90deg, #376eaa, #26a08f); }
+
+@media (max-width: 800px) {
+  .page-heading.cosmic-heading { grid-template-columns: minmax(0, 1fr) 155px; gap: 16px; padding: 26px; }
+}
+@media (max-width: 650px) {
+  .page-heading.cosmic-heading { display: block; padding: 24px 22px; border-radius: 23px; margin: 15px 0 22px; }
+  .cosmic-heading .page-heading-copy { width: 100%; }
+  .cosmic-heading .eyebrow, .cosmic-heading h1 { padding-right: 96px; }
+  .cosmic-heading .eyebrow { font-size: .875rem; text-wrap: balance; }
+  .cosmic-heading h1 { font-size: 1.75rem; }
+  .cosmic-heading .page-description { margin-top: 18px; }
+  .cosmic-heading .header-actions { margin-top: 18px; }
+  .cosmic-heading .header-actions .button { width: 100%; }
+  .page-heading-art { position: absolute; top: 13px; right: 10px; width: 114px; }
+  .page-admin :is(.admin-status-card, .admin-bonus-card, .admin-members-card, .admin-unsettled-card, .admin-activity-card) { border-radius: 21px; }
+  .page-admin .admin-status-card .form-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .page-admin .admin-status-card .form-actions .button { width: 100%; }
+}
