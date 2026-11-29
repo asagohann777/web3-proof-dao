@@ -179,6 +179,27 @@ async function seedAcquisition(amount, at, paid=true) {
  SELECT id,id,NULL,joining_amount,0,?,?,? FROM members WHERE id LIKE ?`).bind(actor,at,monthKey(at),prefix+'%').run();
 }
 
+test('all applicants under 18 need declared consent before registration and guardian review before approval',async()=>{
+ await reset();
+ for(const ageBand of ['under17','17']){
+  const applicant=user('minor-consent-'+ageBand);
+  const payload={action:'join',displayName:'保護者同意の確認',bio:'',ageBand,guardianConsentDeclared:false};
+  const refused=await call(applicant,payload);
+  assert.equal(refused.status,400);assert.match(refused.data.error,/17歳以下.*保護者の同意/);
+  assert.equal(await db.prepare('SELECT id FROM members WHERE user_id=?').bind(applicant.id).first(),null);
+  await ok(applicant,{...payload,guardianConsentDeclared:true});
+  const pending=(await ok(applicant)).member;
+  assert.equal(pending.status,'pending');assert.equal(pending.guardianConsentDeclared,true);assert.equal(pending.consentStatus,'declared');
+  assert.equal((await call(owner,{action:'verifyMember',memberId:pending.id,guardianReviewed:false})).status,400);
+  assert.equal((await ok(applicant)).member.status,'pending');
+  await ok(owner,{action:'verifyMember',memberId:pending.id,guardianReviewed:true});
+  const approved=(await ok(applicant)).member;
+  assert.equal(approved.status,'active');assert.equal(approved.consentStatus,'verified');
+ }
+ const adult=user('adult-without-consent');await join(adult);await verify(adult);
+ assert.equal((await ok(adult)).member.consentStatus,'not_required');
+});
+
 test('participation and direct referral rewards settle once, without exposing referral links',async()=>{
  await reset();await launch();
  const a=user('ref-a'),b=user('ref-b'),c=user('ref-c');

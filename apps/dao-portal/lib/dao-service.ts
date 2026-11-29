@@ -171,7 +171,7 @@ export async function performDaoAction(db: D1Database, identity: Identity, owner
     const bio = clean(body.bio ?? '', '自己紹介', 0, 400);
     const ageBand = oneOf(body.ageBand, ['under17','17','adult'] as const, '年齢区分');
     const consent = flag(body.guardianConsentDeclared, '保護者同意');
-    if (ageBand === 'under17' && !consent) throw new DaoError('16歳以下の参加には保護者の同意が必要です。');
+    if (ageBand !== 'adult' && !consent) throw new DaoError('17歳以下の参加には保護者の同意が必要です。');
     if (isOwner && ageBand !== 'adult') throw new DaoError('創設者の登録は18歳以上を選択してください。');
     const code=clean(body.referralCode??'', '紹介コード',0,40).toLowerCase();
     if(isOwner&&code)throw new DaoError('創設者は参加・紹介付与の対象外です。');
