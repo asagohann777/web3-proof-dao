@@ -8,6 +8,7 @@ export const members = sqliteTable('members', {
   displayName: text('display_name').notNull(),
   bio: text('bio').notNull().default(''),
   ageBand: text('age_band').notNull(),
+  minimumAgeConfirmed: integer('minimum_age_confirmed', {mode:'boolean'}).notNull().default(false),
   guardianConsentDeclared: integer('guardian_consent_declared', {mode:'boolean'}).notNull().default(false),
   guardianVerified: integer('guardian_verified', {mode:'boolean'}).notNull().default(false),
   isFounder: integer('is_founder', {mode:'boolean'}).notNull().default(false),

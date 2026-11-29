@@ -1,0 +1,1 @@
+ALTER TABLE `members` ADD `minimum_age_confirmed` integer DEFAULT false NOT NULL;

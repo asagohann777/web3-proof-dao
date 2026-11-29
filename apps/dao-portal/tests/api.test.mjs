@@ -38,11 +38,11 @@ test('authentication, role boundaries, consent and private fields',async()=>{
  await ok(owner,{action:'verifyMember',memberId:state.member.id,guardianReviewed:false});
  assert.equal((await ok(member)).member.status,'active');
  const minor={id:'test-minor',email:'minor@example.test'};
- await ok(minor,{action:'join',displayName:'未成年テスト',bio:'',ageBand:'under17',guardianConsentDeclared:true});
+ await ok(minor,{action:'join',displayName:'未成年テスト',bio:'',ageBand:'13to16',guardianConsentDeclared:true});
  const minorState=await ok(minor);
  const badReview=await call(owner,{action:'verifyMember',memberId:minorState.member.id,guardianReviewed:false});assert(badReview.status>=400);
  await ok(owner,{action:'verifyMember',memberId:minorState.member.id,guardianReviewed:true});
- const pub=await ok(null);assert(!JSON.stringify(pub).includes('guardianConsentDeclared'));assert(!JSON.stringify(pub).includes('ageBand'));assert(!JSON.stringify(pub).includes(minor.email));
+ const pub=await ok(null);assert(!JSON.stringify(pub).includes('guardianConsentDeclared'));assert(!JSON.stringify(pub).includes('ageBand'));assert(!JSON.stringify(pub).includes('minimumAgeConfirmed'));assert(!JSON.stringify(pub).includes(minor.email));
 });
 
 test('contribution recording, owner-only grants and idempotent award',async()=>{
@@ -181,15 +181,15 @@ async function seedAcquisition(amount, at, paid=true) {
 
 test('all applicants under 18 need declared consent before registration and guardian review before approval',async()=>{
  await reset();
- for(const ageBand of ['under17','17']){
+ for(const ageBand of ['13to16','17']){
   const applicant=user('minor-consent-'+ageBand);
   const payload={action:'join',displayName:'保護者同意の確認',bio:'',ageBand,guardianConsentDeclared:false};
   const refused=await call(applicant,payload);
-  assert.equal(refused.status,400);assert.match(refused.data.error,/17歳以下.*保護者の同意/);
+  assert.equal(refused.status,400);assert.match(refused.data.error,/保護者の同意/);
   assert.equal(await db.prepare('SELECT id FROM members WHERE user_id=?').bind(applicant.id).first(),null);
   await ok(applicant,{...payload,guardianConsentDeclared:true});
   const pending=(await ok(applicant)).member;
-  assert.equal(pending.status,'pending');assert.equal(pending.guardianConsentDeclared,true);assert.equal(pending.consentStatus,'declared');
+  assert.equal(pending.status,'pending');assert.equal(pending.minimumAgeConfirmed,true);assert.equal(pending.ageBand,ageBand==='13to16'?'under17':'17');assert.equal(pending.guardianConsentDeclared,true);assert.equal(pending.consentStatus,'declared');
   assert.equal((await call(owner,{action:'verifyMember',memberId:pending.id,guardianReviewed:false})).status,400);
   assert.equal((await ok(applicant)).member.status,'pending');
   await ok(owner,{action:'verifyMember',memberId:pending.id,guardianReviewed:true});
@@ -198,6 +198,78 @@ test('all applicants under 18 need declared consent before registration and guar
  }
  const adult=user('adult-without-consent');await join(adult);await verify(adult);
  assert.equal((await ok(adult)).member.consentStatus,'not_required');
+});
+
+test('under-13 and ambiguous legacy age bands cannot register even with guardian consent',async()=>{
+ await reset();
+ for(const ageBand of ['under13','under17'])for(const guardianConsentDeclared of [false,true]){
+  const applicant=user(ageBand+'-'+guardianConsentDeclared);
+  const denied=await call(applicant,{action:'join',displayName:'年齢条件の確認',bio:'',ageBand,guardianConsentDeclared});
+  assert.equal(denied.status,400);
+  assert.equal(await db.prepare('SELECT id FROM members WHERE user_id=?').bind(applicant.id).first(),null);
+ }
+});
+
+test('legacy age review preserves membership and rewards while blocking unconfirmed participation',async()=>{
+ await reset();await launch();
+ const applicant=user('legacy-active'),other=user('legacy-new-referral');
+ await ok(applicant,{action:'join',displayName:'旧区分の参加者',bio:'',ageBand:'13to16',guardianConsentDeclared:true});
+ const pending=(await ok(applicant)).member;
+ await ok(owner,{action:'verifyMember',memberId:pending.id,guardianReviewed:true});
+ const original=(await ok(applicant)).member;
+ const grant=await contribute(applicant,10);
+ await db.prepare('UPDATE members SET joined_at=?').bind(isoAgo(8)).run();
+ await ok(owner,{action:'createProposal',title:'旧区分の投票条件',body:'年齢確認前後の投票資格を確認するための提案です。',category:'改善提案',kind:'normal'});
+ const proposal=(await ok(owner)).proposals.find(p=>p.title==='旧区分の投票条件');
+ await ok(owner,{action:'openProposal',proposalId:proposal.id});
+ assert.equal((await ok(applicant)).proposals.find(p=>p.id===proposal.id).eligible,true);
+ // A pre-policy under17 record did not establish a minimum age.
+ await db.prepare('UPDATE members SET minimum_age_confirmed=0 WHERE id=?').bind(original.id).run();
+ const legacy=(await ok(applicant)).member;assert.equal(legacy.minimumAgeConfirmed,false);assert.equal(legacy.status,'active');
+ assert.equal((await ok(applicant)).proposals.find(p=>p.id===proposal.id).eligible,false);
+ const post={action:'submitContribution',title:'年齢未確認の投稿',body:'年齢を再確認する前の投稿を拒否するテストです。',category:'検証'};
+ assert.equal((await call(applicant,post)).status,403);
+ assert.equal((await call(applicant,{action:'createProposal',title:'年齢未確認の提案',body:'年齢を再確認する前の提案を拒否するテストです。',category:'改善提案',kind:'normal'})).status,403);
+ assert.equal((await call(applicant,{action:'vote',proposalId:proposal.id,choice:'yes'})).status,403);
+ assert.equal((await call(other,{action:'join',displayName:'紹介先',bio:'',ageBand:'adult',guardianConsentDeclared:false,referralCode:original.referralCode})).status,400);
+ assert.equal((await call(owner,grant)).status,409);
+ const review={action:'verifyMember',memberId:original.id,guardianReviewed:true};
+ assert.equal((await call(applicant,{...review,minimumAgeReviewed:true})).status,403);
+ assert.equal((await call(owner,review)).status,400);
+ assert.equal((await call(owner,{...review,minimumAgeReviewed:false})).status,400);
+ assert.equal((await call(owner,{...review,minimumAgeReviewed:true,guardianReviewed:false})).status,400);
+ const results=await Promise.all([0,1].map(()=>call(owner,{...review,minimumAgeReviewed:true})));
+ assert.equal(results.filter(r=>r.status===200).length,1);assert(results.every(r=>[200,409].includes(r.status)));
+ const approved=(await ok(applicant)).member;
+ assert.equal(approved.minimumAgeConfirmed,true);assert.equal(approved.consentStatus,'verified');
+ for(const field of ['registrationNumber','joiningAmount','referralCode','balance','verifiedAt'])assert.equal(approved[field],original[field],field);
+ assert.equal((await db.prepare('SELECT COUNT(*) n FROM acquisition_awards WHERE member_id=?').bind(original.id).first()).n,1);
+ assert.equal((await call(owner,{...review,minimumAgeReviewed:true})).status,409);
+ await ok(applicant,post);await ok(applicant,{action:'vote',proposalId:proposal.id,choice:'yes'});await ok(owner,grant);
+ assert.equal((await ok(applicant)).member.balance,510);
+ const publicState=await ok(null);assert(!JSON.stringify(publicState).includes('minimumAgeConfirmed'));
+ // The old 17/adult bands already prove the minimum without rewriting history.
+ await db.prepare("UPDATE members SET minimum_age_confirmed=0,age_band='17' WHERE id=?").bind(original.id).run();
+ assert.equal((await ok(applicant)).member.minimumAgeConfirmed,true);
+ await db.prepare("UPDATE members SET minimum_age_confirmed=0 WHERE age_band='adult'").run();
+ assert.equal((await ok(owner)).member.minimumAgeConfirmed,true);
+});
+
+test('legacy pending applicants need minimum-age and guardian review and suspended records stay suspended',async()=>{
+ await reset();await launch();
+ const applicant=user('legacy-pending');
+ await ok(applicant,{action:'join',displayName:'旧区分の確認待ち',bio:'',ageBand:'13to16',guardianConsentDeclared:true});
+ const pending=(await ok(applicant)).member;
+ await db.prepare('UPDATE members SET minimum_age_confirmed=0 WHERE id=?').bind(pending.id).run();
+ const review={action:'verifyMember',memberId:pending.id,guardianReviewed:true};
+ assert.equal((await call(owner,review)).status,400);
+ assert.equal((await ok(applicant)).member.registrationNumber,null);
+ await ok(owner,{...review,minimumAgeReviewed:true});
+ const approved=(await ok(applicant)).member;
+ assert.equal(approved.minimumAgeConfirmed,true);assert.equal(approved.status,'active');assert.equal(approved.registrationNumber,1);assert.equal(approved.balance,500);
+ await db.prepare("UPDATE members SET minimum_age_confirmed=0,status='suspended' WHERE id=?").bind(pending.id).run();
+ assert.equal((await call(owner,{...review,minimumAgeReviewed:true})).status,409);
+ assert.equal((await ok(applicant)).member.status,'suspended');
 });
 
 test('participation and direct referral rewards settle once, without exposing referral links',async()=>{
@@ -355,6 +427,8 @@ test('migration preserves legacy contributions and assigns deterministic non-fou
    await old.prepare("INSERT INTO members(id,user_id,email,display_name,age_band,is_founder,status,joined_at,verified_at) VALUES(?,?,?,?,'adult',?,?,?,?)").bind(id,id,id+'@example.test',id,founder,verified?'active':'pending','2026-01-01T00:00:00.000Z',verified).run();
   }
   await old.prepare("UPDATE members SET status='suspended' WHERE id='member-c'").run();
+  await old.prepare("UPDATE members SET age_band='under17' WHERE id='member-a'").run();
+  await old.prepare("UPDATE members SET age_band='17' WHERE id='member-b'").run();
   await old.prepare("INSERT INTO contributions(id,member_id,title,body,category,status,created_at) VALUES('old-c','member-a','過去の活動','過去の活動記録です','検証','recognized','2026-01-05T00:00:00.000Z')").run();
   await old.prepare("INSERT INTO ledger(id,request_id,member_id,contribution_id,amount,reason,actor_id,created_at,month_key) VALUES('old-l','old-r','member-a','old-c',1200,'過去の付与','owner','2026-01-05T00:00:00.000Z','2026-01')").run();
   for(const file of files.slice(1))for(const sql of (await readFile('drizzle/'+file,'utf8')).split('--> statement-breakpoint'))if(sql.trim())await old.prepare(sql.trim()).run();
@@ -363,6 +437,8 @@ test('migration preserves legacy contributions and assigns deterministic non-fou
   assert.equal(migrated.find(m=>m.id==='member-c').registration_number,3);assert.equal(migrated.find(m=>m.id==='member-c').status,'suspended');
   assert.equal(migrated.find(m=>m.id==='owner').registration_number,null);assert.equal(migrated.find(m=>m.id==='pending').registration_number,null);
   assert.equal(migrated.find(m=>m.id==='member-a').joining_amount,500);
+  assert.equal(migrated.find(m=>m.id==='member-a').age_band,'under17');assert.equal(migrated.find(m=>m.id==='member-b').age_band,'17');
+  assert(migrated.every(m=>m.minimum_age_confirmed===0)); // Schema migration does not invent confirmations or rewrite historical records.
   assert.equal((await old.prepare('SELECT SUM(amount) total FROM ledger').first()).total,1200);
   assert.equal((await old.prepare('SELECT COUNT(*) n FROM acquisition_awards').first()).n,0);
  }finally{await legacy.dispose();}
