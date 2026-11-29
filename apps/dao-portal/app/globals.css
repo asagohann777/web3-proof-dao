@@ -665,7 +665,9 @@ select { appearance: none; padding-right: 40px; background-image: url("data:imag
 .join-rules > summary::-webkit-details-marker { display: none; }
 .join-rules-toggle { margin-left: auto; font-size: 1.25rem; transition: transform .15s ease; }
 .join-rules[open] > summary .join-rules-toggle { transform: rotate(45deg); }
-.join-rules-content { margin-top: 14px; padding: 16px; max-height: min(52dvh, 32rem); overflow: auto; overscroll-behavior: contain; border: 1px solid #d7cdec; border-radius: 16px; background: #f8f6ff; }
+/* Keep the join form on one vertical scroll surface, including expanded rules. */
+.modal.join-modal .modal-body { flex: 1 1 auto; overscroll-behavior-y: none; scroll-behavior: auto; padding-bottom: calc(32px + env(safe-area-inset-bottom, 0px)); scroll-padding-bottom: 24px; }
+.join-rules-content { margin-top: 14px; padding: 16px; max-height: none; overflow: visible; border: 1px solid #d7cdec; border-radius: 16px; background: #f8f6ff; }
 .join-rules-content .rule-grid, .join-rules-content .budget-grid, .join-rules-content .reward-budget-grid { grid-template-columns: 1fr; }
 .join-rules-heading { margin-bottom: 18px; }
 .join-rules-heading h2 { margin: 0 0 8px; font-size: 1.25rem; }

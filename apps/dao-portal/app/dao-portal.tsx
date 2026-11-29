@@ -80,7 +80,12 @@ export default function DaoPortal() {
         }
     }, []);
     useEffect(() => { void load(); }, [load]);
-    useEffect(() => { const id = window.setInterval(() => setClock(Date.now()), 30000); return () => clearInterval(id); }, []);
+    useEffect(() => {
+        if (modal?.type !== 'proposalDetail') return;
+        setClock(Date.now());
+        const id = window.setInterval(() => setClock(Date.now()), 30000);
+        return () => clearInterval(id);
+    }, [modal?.type, modal?.id]);
     useEffect(() => { if (!toast)
         return; const id = setTimeout(() => setToast(''), 5500); return () => clearTimeout(id); }, [toast]);
     useEffect(() => {
@@ -319,7 +324,7 @@ export default function DaoPortal() {
       </main></div>
       {!modal && <><nav className="mobile-nav" aria-label="スマートフォン用ナビゲーション">{nav.map(({ id, label, shortLabel, icon: Icon }) => <button className={`nav-item ${section === id ? 'active' : ''}`} aria-label={label} aria-current={section === id ? 'page' : undefined} key={id} onClick={() => go(id)}><Icon size={22}/><span>{shortLabel}</span></button>)}</nav>{hasJoinDock && <div className="join-dock mobile-join-bar"><div><strong>一緒につくる仲間になろう</strong><span>{data?.identity.authenticated ? '参加無料・紹介なしでもOK' : 'ChatGPTでログインして申し込み'}</span></div>{registrationButton}</div>}</>}
       {toast && <div className="toast" role="status"><CheckCircle2 size={19}/><span>{toast}</span><button className="icon-button" aria-label="通知を閉じる" onClick={() => setToast('')}><X size={16}/></button></div>}
-      {modal && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !busy) setModal(null); }}><div className={`modal ${modal.type === 'proposalDetail' ? 'wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex={-1} ref={dialogRef}><div className="modal-header"><h2 id="modal-title">{titles[modal.type]}</h2><button className="icon-button" disabled={busy} onClick={() => setModal(null)} aria-label="閉じる"><X size={22}/></button></div><div className="modal-body">{formError && <div className="error-banner" role="alert"><Info size={18}/><span>{formError}</span></div>}{modalContents()}</div></div></div>}
+      {modal && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !busy) setModal(null); }}><div className={`modal ${modal.type === 'proposalDetail' ? 'wide' : modal.type === 'join' ? 'join-modal' : ''}`} role="dialog" aria-modal="true" aria-labelledby="modal-title" tabIndex={-1} ref={dialogRef}><div className="modal-header"><h2 id="modal-title">{titles[modal.type]}</h2><button className="icon-button" disabled={busy} onClick={() => setModal(null)} aria-label="閉じる"><X size={22}/></button></div><div className="modal-body">{formError && <div className="error-banner" role="alert"><Info size={18}/><span>{formError}</span></div>}{modalContents()}</div></div></div>}
     </div>;
 
 }
