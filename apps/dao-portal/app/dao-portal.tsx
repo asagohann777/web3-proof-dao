@@ -194,7 +194,15 @@ export default function DaoPortal() {
             <div className="hero-art" aria-hidden="true"><img className="heart-mascot" src="/brand/shomei-winged-heart.webp" alt="" width={1494} height={1220} fetchPriority="high"/><p className="orbit-word">証明を、点から線へ。</p></div>
           </section>
           {writeNotice}
-          <div className="community-intro"><span className="intro-icon"><HeartHandshake size={26}/></span><div><h2>ひとりの気づきが、みんなの力に。</h2><p>ここは、証明くんの使い方や改善案を持ち寄るコミュニティ。DAO（ダオ）は、アイデアや投票で運営に参加する仕組みです。</p></div></div>
+          <section className="community-intro" aria-labelledby="dao-intro-heading">
+            <span className="intro-icon" aria-hidden="true"><HeartHandshake size={30}/></span>
+            <div className="intro-copy">
+              <h2 id="dao-intro-heading">ひとりの気づきが、みんなの力に。</h2>
+              <p className="intro-definition">DAO（ダオ）は「分散型自律組織」。<strong>運営の権限を参加者で分かち合い、共通のルールに沿って、提案や投票で物事を決めていく仕組みです。</strong></p>
+              <p>Web3 Proof DAOでは、証明くんを使った感想や「こんな機能がほしい」というアイデアを持ち寄ります。話し合いや投票、できることからの協力で、証明くんを一緒に育てていきます。</p>
+              <p className="intro-governance">最初は創設者が運営と最終判断を担い、みんなの提案や投票を取り入れながら進めます。</p>
+            </div>
+          </section>
           <section id="discover" className="discovery-section" aria-labelledby="discover-title">
             <div className="section-intro"><p className="eyebrow">好きなところから</p><h2 id="discover-title">ここで、できること。</h2><p>特別な知識がなくても大丈夫。小さな一歩から参加できます。</p></div>
             <div className="discovery-grid">

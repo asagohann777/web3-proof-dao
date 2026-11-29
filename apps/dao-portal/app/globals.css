@@ -117,11 +117,15 @@ img { max-width: 100%; }
 .member-welcome h2 { font-size: 1.25rem; margin: 10px 0 6px; }
 .member-welcome p { color: #eee8fa; font-size: .9375rem; }
 .member-welcome .button { margin-top: 14px; }
-.community-intro { display: flex; align-items: center; gap: 16px; margin: 0 0 36px; padding: 20px 25px; background: #fff; border: 1px solid #e3d9f3; border-left: 5px solid #ac83f2; border-radius: 16px; font-size: 1rem; color: #5e5276; line-height: 1.9; }
-.intro-icon { display: inline-flex; align-items: center; justify-content: center; width: 50px; height: 50px; flex-shrink: 0; background: #eee4ff; color: #8b5db8; border-radius: 16px; }
-.community-intro p { margin-top: 6px; }
-.community-intro strong { color: #4a2a85; }
-.community-intro h2 { font-size: 1.1rem; }
+.community-intro { display: flex; align-items: flex-start; gap: 24px; margin: 0 0 40px; padding: 32px 36px; background: #f0e9ff; border: 1px solid #c9b7ee; border-left: 6px solid #8456d8; border-radius: 24px; box-shadow: 0 8px 24px rgb(82 49 145 / 7%); font-size: 1rem; color: #443357; line-height: 1.95; }
+.intro-icon { display: inline-flex; align-items: center; justify-content: center; width: 60px; height: 60px; flex-shrink: 0; background: #fff; color: #7141ba; border: 1px solid #decff7; border-radius: 18px; }
+.intro-copy { flex: 1; min-width: 0; }
+.community-intro p { margin-top: 16px; overflow-wrap: anywhere; }
+.community-intro strong { color: #432671; font-weight: 750; }
+.community-intro h2 { font-size: clamp(1.5rem, 2.5vw, 1.875rem); color: #35205b; line-height: 1.55; font-weight: 800; text-wrap: balance; }
+.community-intro .intro-definition { font-size: 1.0625rem; }
+.intro-definition strong { display: block; margin-top: 6px; }
+.community-intro .intro-governance { margin-top: 22px; padding-top: 18px; border-top: 1px solid #cebce9; color: #55416f; }
 .section-intro { margin: 35px 0 20px; }
 .section-intro h2 { font-size: 1.6rem; }
 .section-intro p { margin-top: 6px; color: var(--muted); font-size: 1rem; }
@@ -530,9 +534,12 @@ select { appearance: none; padding-right: 40px; background-image: url("data:imag
   .hero-content .join-hint { font-size: .875rem; line-height: 1.85; margin-top: 14px; }
   .member-welcome { padding: 17px; margin-top: 18px; }
   .member-welcome h2 { font-size: 1.125rem; }
-  .intro-icon { margin-bottom: 11px; }
+  .intro-icon { width: 52px; height: 52px; margin-bottom: 16px; border-radius: 16px; }
   .mobile-break { display: block; }
-  .community-intro { display: block; padding: 18px 19px; border-radius: 15px; margin-bottom: 28px; line-height: 1.85; }
+  .community-intro { display: block; padding: 24px 20px; border-radius: 20px; margin-bottom: 32px; line-height: 1.9; }
+  .community-intro h2 { font-size: 1.5rem; line-height: 1.6; }
+  .community-intro .intro-definition { font-size: 1rem; }
+  .community-intro .intro-governance { margin-top: 20px; padding-top: 16px; }
   .section-intro { margin: 30px 0 17px; }
   .section-intro h2 { font-size: 1.45rem; }
   .discovery-grid { grid-template-columns: 1fr; gap: 17px; margin-bottom: 31px; }
