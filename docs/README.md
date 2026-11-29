@@ -1,18 +1,32 @@
-# Web3 Proof DAO 憲章（Ten Chapters）
+# Web3 Proof DAO 文書案内
 
-## 各章リンク一覧
+現行の運営・配分は、2026年11月29日改訂の[初期運営・配分の統一仕様](initial-operations-2026-11-29.md)を基準とします。旧資料と異なる配分・投票・参加条件は同仕様に置き換えます。
 
-- [第1章 序文 (Prologue)](docs/chapter1_prologue.md)  
-- [第2章 基本原則 (Fundamental Principles)](docs/chapter2_fundamental_principles.md)  
-- [第3章 組織構造 (Organization Structure)](docs/chapter3_organization_structure.md)  
-- [第4章 運営原則 (Governance Principles)](docs/chapter4_governance_principles.md)  
-- [第5章 トークン設計 (Token Design)](docs/chapter5_token_design.md)  
-- [第6章 開発履歴 (Development History)](docs/chapter6_dev_history.md)  
-- [第7章 参加指針 (Participation Guide)](docs/chapter7_participation_guide.md)  
-- [第8章 トークン設計補編 (Token Design Supplement)](docs/chapter8_token_design_supplement.md)  
-- [第9章 証明の定義 (Definition of Proof)](docs/chapter9_definition_of_proof.md)  
-- [第10章 未来と使命 (Future and Mission)](docs/chapter10_future_and_mission.md)  
+創設者：荻原一彦（おじいちゃんコンビニ）  
+開発・保守：天地愛プロジェクト（代表：荻原一彦）
 
-（制定）2025年10月29日  
-創設者　荻原一彦  
-Web3 Proof DAO
+創設者枠30％と開発枠20％は同一人物への配分で、本人合計50％です。配分設定と発行済数量・実残高は区別します。
+
+## 現行の主要文書
+
+- [DAO憲章](../web3-proof-dao-charter.md)
+- [トークン設計書](../web3-proof-dao-token-design.md)
+- [運営規程](../web3-proof-dao-governance.md)
+- [公開ポリシー](../web3-proof-dao-policy.md)
+- [公開憲章ページ](proof-constitution.html)
+
+## 既存の各章
+
+- [第1章 序文](chapter1_prologue.md)
+- [第2章 基本原則](chapter2_fundamental_principles.md)
+- [第3章 組織構造と運営](chapter3_structure_and_governance.md)
+- [第4章 透明性と証明](chapter4_transparency_and_proof.md)
+- [第5章 公正と倫理](chapter5_fairness_and_ethics.md)
+- [トークン設計の章](chapter5_token-design.md/docs/chapter5_token_design.md)
+- [第6章 革新と責任](chapter6_innovation_and_responsibility.md)
+- [第7章 運営と参加](chapter7_governance_and_participation.md)
+- [第8章 応用分野](../chapter8_applications_and_fields.md)
+- [第9章 原則と使命](../chapter9_principles_and_mission.md)
+
+制定：2025年10月29日  
+改訂：2026年11月29日
