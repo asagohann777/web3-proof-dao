@@ -248,7 +248,7 @@ export default function DaoPortal() {
           {embedded ? <div className="join-rules-heading"><h2>運営ルール</h2><p>各項目を開くと、詳しい条件を確認できます。</p></div> : <PageHeading eyebrow="安心して、一緒につくるために" title="参加とルール" description="まずは参加の条件から。詳しい数字や運営方針も、ここで確認できます。" action={<a className="button secondary" href={DOCS} target="_blank" rel="noreferrer">ルールの全文を読む</a>}/>}
           <div className="rule-grid">
             <section className="card rule-card"><Users size={28}/><h2>参加は無料。紹介なしでもOK。</h2><p>公開の申込窓口から、どなたでも申し込めます。運営が本人の意思と重複登録を確認します。</p><FreeParticipationNotice /></section>
-            <section className="card rule-card"><HeartHandshake size={28}/><h2>年齢に合わせて確認します。</h2><p>17歳以下の方は、保護者の同意が必要です。</p><p>18歳以上の方は、ご自身で申し込めます。</p></section>
+            <section className="card rule-card"><HeartHandshake size={28}/><h2>17歳以下の方へ</h2><p>保護者の同意を得てから、お申し込みください。</p><p>18歳以上の方は、ご自身でお申し込みいただけます。</p></section>
           </div>
           <section className="card rule-card pft-explainer"><Award size={28}/><h2>PFTって、何？</h2><p>PFTはProof Token（プルーフ・トークン）の略。参加や紹介、実際の協力をアプリ内の台帳に残すための記録です。</p><p>今は売買・換金・人への譲渡はできません。将来の価格や換金できることを約束するものでもありません。</p></section>
           <RewardPolicySection />
