@@ -432,8 +432,9 @@ select { appearance: none; padding-right: 40px; background-image: url("data:imag
 .footer-copy strong { display: block; color: #644069; font-size: 1rem; font-weight: 750; }
 .footer-copy p, .footer-copy span { display: block; color: var(--muted); font-size: .875rem; margin-top: 4px; }
 .footer-links { display: flex; flex-direction: column; gap: 4px; margin-left: auto; }
-.footer-links a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: #6a5283; font-size: .875rem; text-decoration: none; }
-.footer-links a:hover { text-decoration: underline; }
+.footer-links a, .footer-links button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: #6a5283; font-size: .875rem; text-decoration: none; }
+.footer-links button { border: 0; background: transparent; padding: 0; text-align: left; }
+.footer-links a:hover, .footer-links button:hover { text-decoration: underline; }
 .footer-links > span { font-size: .75rem; color: var(--muted); }
 .footer-links svg { width: 15px; height: 15px; }
 .page-footer { margin-top: 30px; }
@@ -865,4 +866,41 @@ select { appearance: none; padding-right: 40px; background-image: url("data:imag
   .page-admin :is(.admin-status-card, .admin-bonus-card, .admin-members-card, .admin-unsettled-card, .admin-activity-card) { border-radius: 21px; }
   .page-admin .admin-status-card .form-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .page-admin .admin-status-card .form-actions .button { width: 100%; }
+}
+
+/* Footer destinations stay inside the app, including constrained mobile views. */
+.official-site-toolbar { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 16px; padding: 20px 24px; border-bottom: 1px solid var(--line); background: #f7f2ff; }
+.official-site-address { flex: 1 1 250px; min-width: 0; }
+.official-site-address > span { display: block; margin-bottom: 6px; color: var(--muted); font-size: .875rem; }
+.official-site-address input { display: block; width: 100%; min-height: 44px; padding: 9px 12px; background: #fff; color: var(--purple-dark); border: 1px solid #d9ceec; border-radius: 10px; font-size: 1rem; }
+.official-site-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.official-site-copy-message { flex-basis: 100%; color: #365b46; font-size: .875rem; }
+.official-site-frame { display: block; width: 100%; height: 85svh; min-height: 580px; border: 0; background: #fff; }
+.official-site-help { padding: 16px 24px; border-top: 1px solid var(--line); color: var(--muted); font-size: .875rem; }
+.full-rules-document { font-size: 1rem; line-height: 1.95; overflow-wrap: anywhere; }
+.rules-toc { padding: 24px; margin-bottom: 24px; background: #efe6ff; border: 1px solid #d6c4f1; border-radius: 20px; }
+.rules-toc h2 { font-size: 1.2rem; margin-bottom: 12px; }
+.rules-toc a { display: inline-block; padding: 6px 0; }
+.rules-toc ul, .rules-toc ol { margin: 0; padding-left: 1.5rem; }
+.rules-document-section { padding: 28px; margin-bottom: 28px; background: #fff; border: 1px solid var(--line); border-radius: 22px; scroll-margin-top: 24px; }
+.rules-document-section h1 { font-size: 1.5rem; margin-bottom: 18px; }
+.rules-document-section h2 { font-size: 1.3rem; margin: 32px 0 16px; padding-bottom: 10px; border-bottom: 2px solid #e5d9f7; scroll-margin-top: 24px; }
+.rules-document-section h3 { font-size: 1.125rem; margin: 24px 0 12px; scroll-margin-top: 24px; }
+.rules-document-section p, .rules-document-section ul, .rules-document-section ol { margin: 14px 0; }
+.rules-document-section ul, .rules-document-section ol { padding-left: 1.5rem; }
+.rules-document-section blockquote { margin: 16px 0; padding: 14px 18px; border-left: 4px solid #9e7bd3; background: #f5f0fc; }
+.rules-document-table { overflow-x: auto; max-width: 100%; margin: 20px 0; overscroll-behavior-x: contain; }
+.rules-document-table table { width: 100%; border-collapse: collapse; font-size: 1rem; }
+.rules-document-table th, .rules-document-table td { padding: 12px; text-align: left; border: 1px solid #ded4eb; min-width: 110px; }
+.rules-document-table th { background: #f0e8fc; color: #4f3079; }
+.rules-document-table tr:nth-child(even) td { background: #fcfaff; }
+@media (max-width: 650px) {
+  .official-site-toolbar, .official-site-help { padding: 16px; }
+  .official-site-actions { width: 100%; }
+  .official-site-actions > * { flex: 1; }
+  .official-site-frame { height: 80svh; min-height: 480px; }
+  .rules-toc, .rules-document-section { padding: 20px; border-radius: 18px; }
+  .rules-document-section h1 { font-size: 1.3rem; }
+  .rules-document-section h2 { font-size: 1.15rem; }
+  .rules-document-table th, .rules-document-table td { padding: 10px; }
 }

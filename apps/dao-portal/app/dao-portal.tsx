@@ -2,13 +2,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity as ActivityIcon, Award, BookOpen, Check, CheckCircle2, CircleHelp, ClipboardCheck, FileText, Flag, HeartHandshake, Home, Info, Layers3, Loader2, LockKeyhole, MessageSquareText, PauseCircle, Play, Plus, RefreshCw, Search, Settings2, ShieldCheck, Sparkles, Users, Vote, WalletCards, X } from 'lucide-react';
 import { joiningReward, REWARD_POLICY } from '../lib/rewards';
+import FullRules from './full-rules';
+import OfficialSite from './official-site';
 import type { JoinAgeBand, Member, DaoAction, DaoState, Expense, Proposal } from '../lib/types';
-type Section = 'home' | 'proposals' | 'contributions' | 'ledger' | 'rules' | 'admin';
+type Section = 'home' | 'proposals' | 'contributions' | 'ledger' | 'rules' | 'admin' | 'official' | 'fullRules';
 type Modal = {
     type: 'welcome' | 'join' | 'proposal' | 'contribution' | 'expense' | 'start' | 'pause' | 'review' | 'award' | 'proposalDetail' | 'settle';
     id?: string;
 } | null;
-const DOCS = 'https://github.com/asagohann777/web3-proof-dao/blob/main/docs/rewards-and-participation-2026-11-30.md';
 const nav = [
     { id: 'home', label: 'ホーム', shortLabel: 'ホーム', icon: Home },
     { id: 'proposals', label: 'アイデア・投票', shortLabel: 'アイデア', icon: Vote },
@@ -50,6 +51,7 @@ function VoteBar({ proposal }: {
 export default function DaoPortal() {
     const [data, setData] = useState<DaoState | null>(null);
     const [section, setSection] = useState<Section>('home');
+    const [resourceReturnSection, setResourceReturnSection] = useState<Section>('home');
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [busy, setBusy] = useState(false);
@@ -123,6 +125,10 @@ export default function DaoPortal() {
     }, [modal?.type, modal?.id, busy]);
     const open = (next: Modal) => { setFormError(''); setAwardAmount(1000); setModal(next); };
     const go = (next: Section) => { setSection(next); setFilter('all'); setQuery(''); window.scrollTo({ top: 0, behavior: 'instant' }); requestAnimationFrame(() => document.getElementById('main-content')?.focus({ preventScroll: true })); };
+    const openResource = (next: 'official' | 'fullRules') => {
+        if (section !== 'official' && section !== 'fullRules') setResourceReturnSection(section);
+        go(next);
+    };
     const send = async (action: DaoAction, success: string, close = true) => {
         if (busy)
             return false;
@@ -176,7 +182,7 @@ export default function DaoPortal() {
     const selectedContribution = data?.contributions.find(p => p.id === modal?.id);
     const selectedMember = data?.members.find(p => p.id === modal?.id);
     const registrationButton = !data || data.member ? null : data.settings.paused ? <button className="button join-cta" disabled><PauseCircle size={20}/>参加受付は休止中</button> : !data.identity.authenticated ? <button className="button join-cta" onClick={() => open({ type: 'welcome' })}><Users size={21}/>無料で参加する</button> : <button className="button join-cta" onClick={() => open({ type: 'join' })}><Users size={21}/>無料で参加する</button>;
-    const hasJoinDock = !!data && !data.member && !data.settings.paused;
+    const hasJoinDock = !!data && !data.member && !data.settings.paused && section !== 'official' && section !== 'fullRules';
     const joinHint = data?.identity.authenticated ? '紹介コードなしでも申し込めます' : 'ChatGPT（チャットジーピーティー）でログインして申し込み';
     const writeNotice = data?.member?.status === 'active' && needsAgeReview(data.member) ? <div className="notice warning"><Info size={20}/><div><strong>参加年齢の確認が必要です</strong><p>参加は13歳以上が対象です。13歳以上であることを運営へお知らせください。確認が終わると投稿や投票を再開できます。</p></div></div> : data?.member?.status === 'suspended' ? <div className="notice warning"><PauseCircle size={20}/><div><strong>アカウントの利用を停止しています</strong><p>投稿や投票はできません。状況については運営へご確認ください。</p></div></div> : data?.member?.status === 'pending' ? <div className="notice warning"><ClockIcon /><div><strong>申し込みを確認中です</strong><p>運営が登録内容を確認しています。完了するとアイデアや活動を投稿できます。</p></div></div> : data?.settings.paused ? <div className="notice warning"><PauseCircle size={20}/><div><strong>新しい活動の受付は休止中です</strong><p>これまでのアイデアや活動の記録は読めます。</p></div></div> : null;
     function proposalCard(p: Proposal) {
@@ -263,7 +269,7 @@ export default function DaoPortal() {
     }
     function rules(embedded = false) {
         return <>
-          {embedded ? <div className="join-rules-heading"><h2>運営ルール</h2><p>各項目を開くと、詳しい条件を確認できます。</p></div> : <PageHeading eyebrow="安心して、一緒につくるために" title="参加とルール" description="まずは参加の条件から。詳しい数字や運営方針も、ここで確認できます。" action={<a className="button secondary" href={DOCS} target="_top" rel="noreferrer">ルールの全文を読む</a>}/>}
+          {embedded ? <div className="join-rules-heading"><h2>運営ルール</h2><p>各項目を開くと、詳しい条件を確認できます。</p></div> : <PageHeading eyebrow="安心して、一緒につくるために" title="参加とルール" description="まずは参加の条件から。詳しい数字や運営方針も、ここで確認できます。" action={<button className="button secondary" type="button" onClick={() => openResource('fullRules')}>ルールの全文を読む</button>}/>}
           <div className="rule-grid">
             <section className="card rule-card"><Users size={28}/><h2>参加は無料。紹介なしでもOK。</h2><p>13歳以上の方は、紹介がなくても公開の申込窓口から申し込めます。運営が本人の意思と重複登録を確認します。</p><FreeParticipationNotice /></section>
             <section className="card rule-card"><HeartHandshake size={28}/><h2>参加は13歳から。18歳未満は保護者の同意を。</h2><p>13〜17歳の方は、保護者の同意を得てから、お申し込みください。</p><p>18歳以上の方は、ご自身でお申し込みいただけます。</p><p>このDAOはChatGPTでログインして参加するため、13歳未満の方は申し込めません。</p></section>
@@ -337,8 +343,8 @@ export default function DaoPortal() {
       <nav className="desktop-nav site-nav" aria-label="メインナビゲーション">{nav.map(({ id, label, icon: Icon }) => <button className={`nav-item ${section === id ? 'active' : ''}`} aria-current={section === id ? 'page' : undefined} key={id} onClick={() => go(id)}><Icon size={20}/><span>{label}</span></button>)}</nav>
       <div className="main-shell"><main className={`page-body page-${section}`} id="main-content" tabIndex={-1}>
         {error && <div className="error-banner" role="alert"><Info size={19}/><span>{error}</span><button className="text-button" onClick={() => void load()}>もう一度読み込む</button></div>}
-        {loading ? <div className="loading-state" aria-live="polite"><img src="/brand/shomei-winged-heart.webp" width={1494} height={1220} alt=""/><Loader2 className="spin" size={27}/><h1>みんなの記録を読み込んでいます</h1><p>証明くんを、みんなで育てる。</p></div> : !data ? <section className="card"><Empty icon={CircleHelp} title="記録に接続できませんでした" description="通信状況を確認して、もう一度読み込んでください。" action={<button className="button primary" onClick={() => void load()}>もう一度読み込む</button>}/></section> : <>{section === 'home' ? home() : section === 'proposals' ? proposals() : section === 'contributions' ? contributions() : section === 'ledger' ? ledger() : section === 'rules' ? rules() : admin()}</>}
-        <footer className="brand-footer"><img className="footer-mark" src="/brand/tenchiai-dao-mark.png" alt="天地愛プロジェクトのオレンジ色のハートと緑の羽のロゴ" width={356} height={356} loading="lazy"/><div className="footer-copy"><strong>証明を、点から線へ。</strong><p>一人ひとりの記録を大切に。<br/>天地愛プロジェクト / Web3 Proof DAO</p></div><div className="footer-links"><a href="https://tennchiai.com/" target="_top" rel="noreferrer">証明くん公式サイト</a><a href={DOCS} target="_top" rel="noreferrer">運営ルールの全文</a><span>© 2026 天地愛プロジェクト</span></div></footer>
+        {section === 'official' ? <><PageHeading eyebrow="証明を、点から線へ。" title="証明くん公式サイト" description="証明くんの公式サイトを、この画面でご覧いただけます。" action={<button type="button" className="button secondary" onClick={() => go(resourceReturnSection)}>DAOの画面に戻る</button>}/><OfficialSite /></> : section === 'fullRules' ? <><PageHeading eyebrow="参加と運営の約束" title="運営ルールの全文" description="公開している運営ルールを、全文掲載しています。" action={<button type="button" className="button secondary" onClick={() => go(resourceReturnSection)}>DAOの画面に戻る</button>}/><FullRules /></> : loading ? <div className="loading-state" aria-live="polite"><img src="/brand/shomei-winged-heart.webp" width={1494} height={1220} alt=""/><Loader2 className="spin" size={27}/><h1>みんなの記録を読み込んでいます</h1><p>証明くんを、みんなで育てる。</p></div> : !data ? <section className="card"><Empty icon={CircleHelp} title="記録に接続できませんでした" description="通信状況を確認して、もう一度読み込んでください。" action={<button className="button primary" onClick={() => void load()}>もう一度読み込む</button>}/></section> : <>{section === 'home' ? home() : section === 'proposals' ? proposals() : section === 'contributions' ? contributions() : section === 'ledger' ? ledger() : section === 'rules' ? rules() : admin()}</>}
+        <footer className="brand-footer"><img className="footer-mark" src="/brand/tenchiai-dao-mark.png" alt="天地愛プロジェクトのオレンジ色のハートと緑の羽のロゴ" width={356} height={356} loading="lazy"/><div className="footer-copy"><strong>証明を、点から線へ。</strong><p>一人ひとりの記録を大切に。<br/>天地愛プロジェクト / Web3 Proof DAO</p></div><div className="footer-links"><button type="button" onClick={() => openResource('official')}>証明くん公式サイト</button><button type="button" onClick={() => openResource('fullRules')}>運営ルールの全文</button><span>© 2026 天地愛プロジェクト</span></div></footer>
       </main></div>
       {!modal && <><nav className="mobile-nav" aria-label="スマートフォン用ナビゲーション">{nav.map(({ id, label, shortLabel, icon: Icon }) => <button className={`nav-item ${section === id ? 'active' : ''}`} aria-label={label} aria-current={section === id ? 'page' : undefined} key={id} onClick={() => go(id)}><Icon size={22}/><span>{shortLabel}</span></button>)}</nav>{hasJoinDock && <div className="join-dock mobile-join-bar"><div><strong>一緒につくる仲間になろう</strong><span>{data?.identity.authenticated ? '参加無料・紹介なしでもOK' : 'ChatGPTでログインして申し込み'}</span></div>{registrationButton}</div>}</>}
       {toast && <div className="toast" role="status"><CheckCircle2 size={19}/><span>{toast}</span><button className="icon-button" aria-label="通知を閉じる" onClick={() => setToast('')}><X size={16}/></button></div>}
