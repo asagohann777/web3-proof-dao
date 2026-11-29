@@ -670,3 +670,12 @@ select { appearance: none; padding-right: 40px; background-image: url("data:imag
 .join-rules-heading { margin-bottom: 18px; }
 .join-rules-heading h2 { margin: 0 0 8px; font-size: 1.25rem; }
 .join-rules-heading p { margin: 0; font-size: 1rem; }
+.free-participation { margin: 20px 0; padding: 18px 20px; border: 1px solid #c9b9ee; border-left: 5px solid #6846d7; border-radius: 16px; background: #f0eaff; }
+.free-participation p { margin: 0 0 12px; font-size: 1rem; line-height: 1.8; color: #382267; }
+.free-participation strong { color: #382267; font-weight: 750; }
+.free-participation .free-participation-title { display: flex; align-items: flex-start; gap: 10px; font-size: 1.125rem; }
+.free-participation-title svg { flex: 0 0 auto; margin-top: 4px; }
+.free-participation .free-participation-note { margin-bottom: 0; color: #4b4261; }
+@media (max-width: 480px) {
+  .free-participation { padding: 16px 14px; }
+}
