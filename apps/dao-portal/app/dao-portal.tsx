@@ -250,7 +250,7 @@ export default function DaoPortal() {
             <section className="card rule-card"><Users size={28}/><h2>参加は無料。紹介なしでもOK。</h2><p>公開の申込窓口から、どなたでも申し込めます。運営が本人の意思と重複登録を確認します。</p><FreeParticipationNotice /></section>
             <section className="card rule-card"><HeartHandshake size={28}/><h2>17歳以下の方へ</h2><p>保護者の同意を得てから、お申し込みください。</p><p>18歳以上の方は、ご自身でお申し込みいただけます。</p></section>
           </div>
-          <section className="card rule-card pft-explainer"><Award size={28}/><h2>PFTって、何？</h2><p>PFTはProof Token（プルーフ・トークン）の略。参加や紹介、実際の協力をアプリ内の台帳に残すための記録です。</p><p>今は売買・換金・人への譲渡はできません。将来の価格や換金できることを約束するものでもありません。</p></section>
+          <section className="card rule-card pft-explainer"><Award size={28}/><h2>PFTって、何？</h2><p><strong>PFTは、証明くんを一緒に育てる「参加と貢献のしるし」です。</strong></p><p>参加する、仲間を紹介する、改善に協力する。そうした一人ひとりの関わりを、PFTという形で記録していきます。</p><p>PFTはProof Token（プルーフ・トークン）の略。参加や紹介、実際の協力をアプリ内の台帳に残すための記録です。</p><p>今は売買・換金・人への譲渡はできません。将来の価格や換金できることを約束するものでもありません。</p></section>
           <RewardPolicySection />
           <RuleDetails title="投票と、みんなで決める仕組み" description="1人1票。投票の期間・対象者・決まり方を確認できます。">
             <div className="rule-grid"><section className="card rule-card"><Vote size={25}/><h2>投票は1人1票</h2><p>参加確認済みで、登録から7日以上のメンバーを、投票開始時に対象者として確定します。</p><dl className="rule-list"><div><dt>通常議案</dt><dd>7日間・賛否票の過半数</dd></div><div><dt>重要議案</dt><dd>14日間・賛否票の3分の2以上</dd></div><div><dt>成立条件</dt><dd>対象者の20％以上、かつ5人以上</dd></div><div><dt>最終判断</dt><dd>創設者が承認して実行</dd></div></dl><p>棄権は参加人数に含め、賛否の割合からは除きます。対象者が5人未満の間は、意見を聞いたうえで創設者が決定します。初期の投票委任はありません。</p></section><section className="card rule-card"><ShieldCheck size={25}/><h2>最初の運営は創設者が担当</h2><p>創設者は荻原一彦（おじいちゃんコンビニ）。開発・保守は天地愛プロジェクト（代表：荻原一彦）が担います。</p><p>日常運営・開発方針・予算執行・貢献ボーナスを創設者が判断します。重要変更は重要議決と創設者承認が必要です。</p></section></div>
