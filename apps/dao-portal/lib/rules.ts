@@ -1,4 +1,5 @@
-/** Initial DAO policy, adopted 2026-11-29. These rules do not issue on-chain tokens. */
+import { REWARD_POLICY } from './rewards.ts';
+/** Initial DAO policy, adopted 2026-11-30. These rules do not issue on-chain tokens. */
 export const DAO_LIMITS = Object.freeze({
   registrationDays: 7,
   normalVotingDays: 7,
@@ -114,6 +115,8 @@ export type GrantCheck = {
   firstYearTotal: number;
   totalAwarded: number;
   inFirstYear: boolean;
+  contributionTotal?: number;
+  contributionFirstYear?: number;
 };
 
 /** Preliminary check only. Persistence must enforce these limits atomically as well. */
@@ -140,8 +143,17 @@ export function validateGrant(input: GrantCheck): { ok: boolean; error?: string 
   if (inFirstYear && amount > DAO_LIMITS.grantFirstYear - firstYearTotal) {
     return { ok: false, error: '運営開始から最初の12か月の付与上限1,000万PFTを超えます。' };
   }
-  if (amount > DAO_LIMITS.participantPool - totalAwarded) {
-    return { ok: false, error: '参加者の貢献枠2億5,000万PFTを超えます。' };
+  const contributionTotal = input.contributionTotal ?? totalAwarded;
+  const contributionFirstYear = input.contributionFirstYear ?? firstYearTotal;
+  if (![contributionTotal, contributionFirstYear].every(validCount) ||
+      contributionTotal > totalAwarded || contributionFirstYear > contributionTotal || contributionFirstYear > firstYearTotal) {
+    return { ok: false, error: '貢献枠の集計値が不正です。' };
+  }
+  if (inFirstYear && amount > REWARD_POLICY.contributionFirstYear - contributionFirstYear) {
+    return { ok: false, error: '最初の12か月の貢献付与上限800万PFTを超えます。' };
+  }
+  if (amount > REWARD_POLICY.contributionPool - contributionTotal) {
+    return { ok: false, error: '実貢献の生涯枠2億PFTを超えます。' };
   }
   return { ok: true };
 }

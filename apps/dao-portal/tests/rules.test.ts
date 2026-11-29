@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { REWARD_POLICY, joiningReward } from '../lib/rewards.ts';
 import assert from 'node:assert/strict';
 import { DAO_LIMITS, proposalOutcome, voteWindowOpen, eligibleAt, jstMonthBounds, firstYearBounds, validateGrant } from '../lib/rules.ts';
 
@@ -124,12 +125,12 @@ test('grant caps are inclusive, with one extra PFT rejected', () => {
   const monthly = { ...grant, monthlyTotal: 900_000, firstYearTotal: 900_000, totalAwarded: 900_000 };
   assert.equal(validateGrant(monthly).ok, true);
   assert.equal(validateGrant({ ...monthly, monthlyTotal: 900_001, totalAwarded: 900_001 }).ok, false);
-  const firstYear = { ...grant, firstYearTotal: 9_900_000, totalAwarded: 9_900_000 };
+  const firstYear = { ...grant, firstYearTotal: 9_900_000, totalAwarded: 9_900_000, contributionTotal: 7_900_000, contributionFirstYear: 7_900_000 };
   assert.equal(validateGrant(firstYear).ok, true);
   assert.equal(validateGrant({ ...firstYear, firstYearTotal: 9_900_001, totalAwarded: 9_900_001 }).ok, false);
-  const total = { ...grant, inFirstYear: false, totalAwarded: 249_900_000 };
+  const total = { ...grant, inFirstYear: false, totalAwarded: 199_900_000 };
   assert.equal(validateGrant(total).ok, true);
-  assert.equal(validateGrant({ ...total, totalAwarded: 249_900_001 }).ok, false);
+  assert.equal(validateGrant({ ...total, totalAwarded: 199_900_001 }).ok, false);
 });
 
 test('ending the first year removes only that cap; monthly and pool caps remain', () => {
@@ -146,4 +147,36 @@ test('corrupt totals fail closed rather than creating extra allowance', () => {
   }
   assert.equal(validateGrant({ ...grant, monthlyTotal: 1, totalAwarded: 0 }).ok, false);
   assert.equal(validateGrant({ ...grant, firstYearTotal: 1, totalAwarded: 0 }).ok, false);
+});
+
+
+test('participation awards use exact verified-registration boundaries', () => {
+  for (const [rank, amount] of [[1,500],[100,500],[101,300],[1000,300],[1001,100],[100000,100]]) {
+    assert.equal(joiningReward(rank), amount);
+  }
+  for (const rank of [0,-1,1.5,NaN,Infinity,Number.MAX_SAFE_INTEGER+1]) assert.throws(() => joiningReward(rank), RangeError);
+});
+
+test('participant suballocations and first-year category caps fit their fixed ceilings', () => {
+  assert.equal(REWARD_POLICY.acquisitionPool + REWARD_POLICY.contributionPool + REWARD_POLICY.adjustmentReserve, REWARD_POLICY.participantPool);
+  assert.equal(REWARD_POLICY.participantPool, REWARD_POLICY.totalSupplyCap / 4);
+  assert.equal(REWARD_POLICY.acquisitionFirstYear + REWARD_POLICY.contributionFirstYear, REWARD_POLICY.combinedFirstYear);
+  assert.equal(REWARD_POLICY.acquisitionReviewAt, REWARD_POLICY.acquisitionPool * .7);
+  assert.equal(REWARD_POLICY.referralAmount, 50);
+});
+
+test('contribution and combined first-year ceilings are independently enforced', () => {
+  const base = { ...grant, amount:1, firstYearTotal:8_000_000, totalAwarded:8_000_000, contributionTotal:8_000_000, contributionFirstYear:8_000_000 };
+  assert.equal(validateGrant(base).ok, false);
+  assert.equal(validateGrant({...base, contributionFirstYear:7_999_999}).ok, true);
+  assert.equal(validateGrant({...base, firstYearTotal:10_000_000, totalAwarded:10_000_000, contributionFirstYear:7_000_000}).ok, false);
+  assert.equal(validateGrant({...base, inFirstYear:false}).ok, true);
+});
+
+test('contribution totals cannot exceed the combined ledger or draw on acquisition and reserve pools', () => {
+  const base = { ...grant, amount:1, inFirstYear:false, totalAwarded:220_000_000, contributionTotal:199_999_999, contributionFirstYear:0 };
+  assert.equal(validateGrant(base).ok, true);
+  assert.equal(validateGrant({...base, contributionTotal:200_000_000}).ok, false);
+  assert.equal(validateGrant({...base, contributionTotal:220_000_001}).ok, false);
+  for (const bad of [-1,.5,NaN,Infinity]) assert.equal(validateGrant({...base, contributionTotal:bad}).ok, false);
 });

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { sqliteTable, text, integer, uniqueIndex, index, primaryKey, check } from 'drizzle-orm/sqlite-core';
+import { type AnySQLiteColumn, sqliteTable, text, integer, uniqueIndex, index, primaryKey, check } from 'drizzle-orm/sqlite-core';
 
 export const members = sqliteTable('members', {
   id: text('id').primaryKey(),
@@ -14,7 +14,11 @@ export const members = sqliteTable('members', {
   status: text('status').notNull().default('pending'),
   joinedAt: text('joined_at').notNull(),
   verifiedAt: text('verified_at'),
-}, t => [uniqueIndex('members_user_uidx').on(t.userId), uniqueIndex('members_email_uidx').on(t.email), index('members_status_idx').on(t.status), check('members_status_check', sql`${t.status} IN ('pending','active','suspended')`), check('members_age_check', sql`${t.ageBand} IN ('under17','17','adult')`)]);
+  registrationNumber: integer('registration_number'),
+  joiningAmount: integer('joining_amount').notNull().default(0),
+  referralCode: text('referral_code'),
+  referrerId: text('referrer_id').references((): AnySQLiteColumn => members.id),
+}, t => [uniqueIndex('members_registration_uidx').on(t.registrationNumber), uniqueIndex('members_referral_uidx').on(t.referralCode), uniqueIndex('members_user_uidx').on(t.userId), uniqueIndex('members_email_uidx').on(t.email), index('members_status_idx').on(t.status), index('members_referrer_idx').on(t.referrerId), check('members_status_check', sql`${t.status} IN ('pending','active','suspended')`), check('members_age_check', sql`${t.ageBand} IN ('under17','17','adult')`)]);
 
 export const settings = sqliteTable('settings', {
   id: integer('id').primaryKey(),
@@ -66,3 +70,21 @@ export const activity = sqliteTable('activity', {
   id:text('id').primaryKey(),action:text('action').notNull(),actorId:text('actor_id').notNull().references(()=>members.id),
   summary:text('summary').notNull(),createdAt:text('created_at').notNull(),
 },t=>[index('activity_created_idx').on(t.createdAt)]);
+
+/** One atomic credit row stores both direct rewards; the source member is unique. */
+export const acquisitionAwards = sqliteTable('acquisition_awards', {
+  id:text('id').primaryKey(),
+  memberId:text('member_id').notNull().references(()=>members.id),
+  referrerId:text('referrer_id').references(()=>members.id),
+  joiningAmount:integer('joining_amount').notNull(),
+  referralAmount:integer('referral_amount').notNull(),
+  actorId:text('actor_id').notNull().references(()=>members.id),
+  createdAt:text('created_at').notNull(),
+  monthKey:text('month_key').notNull(),
+}, t=>[
+  uniqueIndex('acquisition_member_uidx').on(t.memberId),
+  index('acquisition_referrer_idx').on(t.referrerId),
+  index('acquisition_month_idx').on(t.monthKey),
+  check('acquisition_joining_check',sql`${t.joiningAmount} IN (100,300,500)`),
+  check('acquisition_referral_check',sql`(${t.referrerId} IS NULL AND ${t.referralAmount}=0) OR (${t.referrerId} IS NOT NULL AND ${t.referrerId}<>${t.memberId} AND ${t.referralAmount}=50)`),
+]);

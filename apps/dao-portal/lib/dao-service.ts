@@ -1,3 +1,4 @@
+import { REWARD_POLICY } from './rewards';
 import type { DaoAction, DaoState, Member } from './types';
 import { proposalOutcome, jstMonthBounds, firstYearBounds, validateGrant, voteWindowOpen } from './rules';
 
@@ -39,18 +40,59 @@ function audit(db: D1Database, actorId: string, action: string, summary: string,
   return db.prepare(`INSERT INTO activity (id,action,actor_id,summary,created_at) SELECT ?,?,?,?,? WHERE ${condition}`)
     .bind(uuid(), action, actorId, summary, at, ...values);
 }
+/** Unified read view; separate public IDs avoid exposing the inviter link by a shared ID. */
+const allRewards = `SELECT id,member_id,amount,reason,created_at,month_key,contribution_id,'contribution' kind FROM ledger
+  UNION ALL SELECT 'joining:'||member_id,member_id,joining_amount,'正式参加の付与',created_at,month_key,NULL,'joining' FROM acquisition_awards
+  UNION ALL SELECT 'referral:'||id,referrer_id,referral_amount,'直接紹介の付与',created_at,month_key,NULL,'referral' FROM acquisition_awards WHERE referral_amount>0`;
+const memberSelect = `SELECT m.*,
+  COALESCE((SELECT SUM(amount) FROM (${allRewards}) WHERE member_id=m.id),0) balance,
+  EXISTS(SELECT 1 FROM acquisition_awards WHERE member_id=m.id) onboarding_credited,
+  (SELECT COUNT(*) FROM members referred WHERE referred.referrer_id=m.id AND referred.registration_number IS NOT NULL) referral_count,
+  (SELECT display_name FROM members WHERE id=m.referrer_id) referrer_name FROM members m`;
+const acquisitionCommitted = `COALESCE((SELECT SUM(joining_amount+CASE WHEN referrer_id IS NOT NULL THEN 50 ELSE 0 END) FROM members WHERE is_founder=0 AND registration_number IS NOT NULL),0)`;
+
+/** Verification reserves immutable rights; this independent step credits both rewards atomically. */
+async function settleAcquisition(db:D1Database, memberId:string, actorId:string, now:Date):Promise<boolean> {
+  const at=now.toISOString();
+  const settings=await first(db,'SELECT launch_at,paused FROM settings WHERE id=1');
+  if (!settings?.launch_at || settings.paused || at<settings.launch_at) return false;
+  const month=jstMonthBounds(now),year=firstYearBounds(settings.launch_at);
+  const inFirstYear=at>=year.start&&at<year.end;
+  const id=uuid(),monthKey=new Date(now.getTime()+9*3600_000).toISOString().slice(0,7);
+  const amount='m.joining_amount+CASE WHEN m.referrer_id IS NOT NULL THEN 50 ELSE 0 END';
+  const results=await db.batch([
+    db.prepare(`INSERT INTO acquisition_awards (id,member_id,referrer_id,joining_amount,referral_amount,actor_id,created_at,month_key)
+      SELECT ?,m.id,m.referrer_id,m.joining_amount,CASE WHEN m.referrer_id IS NOT NULL THEN 50 ELSE 0 END,?,?,? FROM members m
+      WHERE m.id=? AND m.status='active' AND m.is_founder=0 AND m.registration_number IS NOT NULL
+      AND m.joining_amount IN (100,300,500)
+      AND (m.referrer_id IS NULL OR EXISTS(SELECT 1 FROM members inviter WHERE inviter.id=m.referrer_id AND inviter.id<>m.id AND inviter.status='active' AND inviter.is_founder=0 AND inviter.registration_number IS NOT NULL))
+      AND EXISTS(SELECT 1 FROM settings WHERE id=1 AND paused=0 AND launch_at IS NOT NULL AND launch_at<=?)
+      AND NOT EXISTS(SELECT 1 FROM acquisition_awards WHERE member_id=m.id)
+      AND COALESCE((SELECT SUM(joining_amount+referral_amount) FROM acquisition_awards),0)+(${amount})<=${REWARD_POLICY.acquisitionPool}
+      AND COALESCE((SELECT SUM(amount) FROM (${allRewards}) WHERE created_at>=? AND created_at<?),0)+(${amount})<=${REWARD_POLICY.combinedMonth}
+      AND (?=0 OR (COALESCE((SELECT SUM(joining_amount+referral_amount) FROM acquisition_awards WHERE created_at>=? AND created_at<?),0)+(${amount})<=${REWARD_POLICY.acquisitionFirstYear}
+        AND COALESCE((SELECT SUM(amount) FROM (${allRewards}) WHERE created_at>=? AND created_at<?),0)+(${amount})<=${REWARD_POLICY.combinedFirstYear}))`)
+      .bind(id,actorId,at,monthKey,memberId,at,month.start,month.end,inFirstYear?1:0,year.start,year.end,year.start,year.end),
+    audit(db,actorId,'settle_onboarding','正式参加・直接紹介の確定分を台帳へ記録しました。',at,'EXISTS(SELECT 1 FROM acquisition_awards WHERE id=?)',[id]),
+  ]);
+  return !!results[0].meta.changes;
+}
+
 function toMember(r: Row, sensitive = false): Member {
   return {
     id: r.id, displayName: r.display_name, bio: r.bio, joinedAt: r.joined_at, verifiedAt: r.verified_at,
     status: r.status, balance: Number(r.balance ?? 0),
+    registrationNumber:r.registration_number??null, joiningAmount:Number(r.joining_amount??0),
+    onboardingStatus:r.is_founder?'not_applicable':r.onboarding_credited?'credited':'pending',
+    ...(sensitive?{referralCode:r.referral_code??null,referralCount:Number(r.referral_count??0),referrerName:r.referrer_name??null}:{}),
     ...(sensitive ? { ageBand: r.age_band, guardianConsentDeclared: !!r.guardian_consent_declared, consentStatus: r.age_band === 'adult' ? 'not_required' : r.guardian_verified ? 'verified' : r.guardian_consent_declared ? 'declared' : 'pending' } : {}),
   };
 }
 export async function getDaoState(db: D1Database, identity: Identity, ownerEmail?: string, now = new Date()): Promise<DaoState> {
   const isOwner = owner(identity, ownerEmail);
-  const me = identity ? await first(db, 'SELECT m.*, COALESCE((SELECT SUM(amount) FROM ledger WHERE member_id=m.id),0) balance FROM members m WHERE user_id=?', [identity.userId]) : null;
+  const me = identity ? await first(db, `${memberSelect} WHERE m.user_id=?`, [identity.userId]) : null;
   const [ms, ps, cs, ls, es, acts, settingsRow, counts] = await Promise.all([
-    rows(db, `SELECT m.*, COALESCE((SELECT SUM(amount) FROM ledger WHERE member_id=m.id),0) balance FROM members m ${isOwner ? '' : "WHERE status='active'"} ORDER BY joined_at DESC LIMIT 1000`),
+    rows(db, `${memberSelect} ${isOwner ? '' : "WHERE status='active'"} ORDER BY joined_at DESC LIMIT 1000`),
     rows(db, `SELECT p.*, m.display_name author_name,
       (SELECT COUNT(*) FROM votes v WHERE v.proposal_id=p.id AND v.choice='yes') yes_count,
       (SELECT COUNT(*) FROM votes v WHERE v.proposal_id=p.id AND v.choice='no') no_count,
@@ -59,7 +101,7 @@ export async function getDaoState(db: D1Database, identity: Identity, ownerEmail
       EXISTS (SELECT 1 FROM electorate e WHERE e.proposal_id=p.id AND e.member_id=?) eligible
       FROM proposals p JOIN members m ON m.id=p.author_id ORDER BY p.created_at DESC LIMIT 200`, [me?.id ?? '', me?.id ?? '']),
     rows(db, `SELECT c.*,m.display_name member_name, COALESCE(l.amount,0) award_amount FROM contributions c JOIN members m ON m.id=c.member_id LEFT JOIN ledger l ON l.contribution_id=c.id ORDER BY c.created_at DESC LIMIT 300`),
-    rows(db, 'SELECT l.*,m.display_name member_name FROM ledger l JOIN members m ON m.id=l.member_id ORDER BY l.created_at DESC LIMIT 500'),
+    rows(db, `SELECT l.*,m.display_name member_name FROM (${allRewards}) l JOIN members m ON m.id=l.member_id ORDER BY l.created_at DESC,l.id DESC LIMIT 500`),
     rows(db, 'SELECT id,category,amount,description,spent_at,created_at FROM expenses ORDER BY spent_at DESC LIMIT 500'),
     rows(db, `SELECT a.id,a.action,a.summary,a.created_at,m.display_name actor_name FROM activity a JOIN members m ON m.id=a.actor_id ${isOwner ? '' : "WHERE m.status='active'"} ORDER BY a.created_at DESC,a.id DESC LIMIT 100`),
     first(db, 'SELECT launch_at,paused FROM settings WHERE id=1'),
@@ -67,20 +109,37 @@ export async function getDaoState(db: D1Database, identity: Identity, ownerEmail
       (SELECT COUNT(*) FROM members WHERE status='active') verified_count,
       (SELECT COUNT(*) FROM proposals) proposal_count,
       (SELECT COUNT(*) FROM contributions) contribution_count,
-      COALESCE((SELECT SUM(amount) FROM ledger),0) awarded_total,
-      COALESCE((SELECT SUM(amount) FROM ledger WHERE month_key=?),0) awarded_month,
+      COALESCE((SELECT SUM(amount) FROM (${allRewards})),0) awarded_total,
+      COALESCE((SELECT SUM(amount) FROM (${allRewards}) WHERE month_key=?),0) awarded_month,
       COALESCE((SELECT SUM(amount) FROM expenses),0) expense_total`, [new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 7)]),
   ]);
+  const year=settingsRow?.launch_at?firstYearBounds(settingsRow.launch_at):null;
+  const rewardTotals=await first(db,`SELECT
+    COALESCE((SELECT SUM(joining_amount+referral_amount) FROM acquisition_awards),0) acquisition_total,
+    ${acquisitionCommitted} acquisition_committed,
+    COALESCE((SELECT SUM(amount) FROM ledger),0) contribution_total,
+    COALESCE((SELECT SUM(joining_amount+referral_amount) FROM acquisition_awards WHERE created_at>=? AND created_at<?),0) acquisition_year,
+    COALESCE((SELECT SUM(amount) FROM ledger WHERE created_at>=? AND created_at<?),0) contribution_year,
+    (SELECT COUNT(*) FROM members m WHERE m.is_founder=0 AND m.registration_number IS NOT NULL AND NOT EXISTS(SELECT 1 FROM acquisition_awards WHERE member_id=m.id)) pending_count`,
+    [year?.start??'',year?.end??'',year?.start??'',year?.end??'']);
+  const acquisitionTotal=Number(rewardTotals?.acquisition_total??0), committed=Number(rewardTotals?.acquisition_committed??0);
+  const reviewReasons:string[]=[];
+  if(committed>=REWARD_POLICY.acquisitionReviewAt)reviewReasons.push('参加・紹介の確定済み権利が生涯枠の70%に達しています。');
+  if(year&&now.toISOString()>=year.end)reviewReasons.push('運営開始から1年が経過しています。年次の制度確認が必要です。');
   return {
     identity: { authenticated: !!identity, isOwner }, member: me ? toMember(me, true) : null,
     members: ms.map(m => toMember(m, isOwner)),
     proposals: ps.map(p => ({ id:p.id, title:p.title, body:p.body, category:p.category, kind:p.kind, status:p.status, authorName:p.author_name, createdAt:p.created_at, openedAt:p.opened_at, closesAt:p.closes_at, electorateCount:p.electorate_count, yes:p.yes_count, no:p.no_count, abstain:p.abstain_count, myVote:p.my_vote ?? null, eligible:!!p.eligible && me?.status==='active', decisionReason:p.decision_reason })),
     contributions: cs.map(c=>({id:c.id,memberId:c.member_id,memberName:c.member_name,title:c.title,body:c.body,category:c.category,status:c.status,createdAt:c.created_at,awardAmount:c.award_amount})),
-    ledger: ls.map(l=>({id:l.id,memberId:l.member_id,memberName:l.member_name,amount:l.amount,reason:l.reason,createdAt:l.created_at,contributionId:l.contribution_id})),
+    ledger: ls.map(l=>({id:l.id,memberId:l.member_id,memberName:l.member_name,amount:l.amount,reason:l.reason,createdAt:l.created_at,contributionId:l.contribution_id,kind:l.kind})),
     expenses: es.map(e=>({id:e.id,category:e.category,amount:e.amount,description:e.description,spentAt:e.spent_at,createdAt:e.created_at})),
     activity: acts.map(a=>({id:a.id,action:a.action,actorName:a.actor_name,summary:a.summary,createdAt:a.created_at})),
     settings: { launchAt:settingsRow?.launch_at ?? null, paused:!!settingsRow?.paused },
     stats: { memberCount:counts?.member_count ?? 0,verifiedCount:counts?.verified_count ?? 0,proposalCount:counts?.proposal_count ?? 0,contributionCount:counts?.contribution_count ?? 0,awardedTotal:counts?.awarded_total ?? 0,awardedMonth:counts?.awarded_month ?? 0,expenseTotal:counts?.expense_total ?? 0 },
+    rewards:{acquisitionTotal,acquisitionCommitted:committed,acquisitionPending:Math.max(0,committed-acquisitionTotal),
+      contributionTotal:Number(rewardTotals?.contribution_total??0),acquisitionFirstYear:Number(rewardTotals?.acquisition_year??0),
+      contributionFirstYear:Number(rewardTotals?.contribution_year??0),firstYearTotal:Number(rewardTotals?.acquisition_year??0)+Number(rewardTotals?.contribution_year??0),
+      pendingOnboardingCount:Number(rewardTotals?.pending_count??0),reviewDue:reviewReasons.length>0,reviewReasons,annualReviewAt:year?.end??null},
     ownerConfigured: !!ownerEmail?.trim(),
   };
 }
@@ -114,13 +173,18 @@ export async function performDaoAction(db: D1Database, identity: Identity, owner
     const consent = flag(body.guardianConsentDeclared, '保護者同意');
     if (ageBand === 'under17' && !consent) throw new DaoError('16歳以下の参加には保護者の同意が必要です。');
     if (isOwner && ageBand !== 'adult') throw new DaoError('創設者の登録は18歳以上を選択してください。');
+    const code=clean(body.referralCode??'', '紹介コード',0,40).toLowerCase();
+    if(isOwner&&code)throw new DaoError('創設者は参加・紹介付与の対象外です。');
+    const referrer=code?await first(db,"SELECT id,email,user_id FROM members WHERE referral_code=? AND status='active' AND is_founder=0 AND registration_number IS NOT NULL",[code]):null;
+    if(code&&!referrer)throw new DaoError('紹介コードが無効です。確認済みの参加者のコードを入力してください。');
+    if(referrer&&(referrer.user_id===identity.userId||referrer.email.toLowerCase()===identity.email.toLowerCase()))throw new DaoError('自分自身は紹介できません。');
     const id = uuid();
     const results = await db.batch([
-      db.prepare(`INSERT INTO members (id,user_id,email,display_name,bio,age_band,guardian_consent_declared,guardian_verified,is_founder,status,joined_at,verified_at) SELECT ?,?,?,?,?,?,?,0,?,?,?,? WHERE ${running}`)
-        .bind(id,identity.userId,identity.email.toLowerCase(),displayName,bio,ageBand,consent?1:0,isOwner?1:0,isOwner?'active':'pending',at,isOwner?at:null),
+      db.prepare(`INSERT INTO members (id,user_id,email,display_name,bio,age_band,guardian_consent_declared,guardian_verified,is_founder,status,joined_at,verified_at,referrer_id) SELECT ?,?,?,?,?,?,?,0,?,?,?,?,? WHERE ${running} AND (? IS NULL OR EXISTS(SELECT 1 FROM members inviter WHERE inviter.id=? AND inviter.status='active' AND inviter.is_founder=0 AND inviter.registration_number IS NOT NULL AND inviter.user_id<>? AND LOWER(inviter.email)<>?))`)
+        .bind(id,identity.userId,identity.email.toLowerCase(),displayName,bio,ageBand,consent?1:0,isOwner?1:0,isOwner?'active':'pending',at,isOwner?at:null,referrer?.id??null,referrer?.id??null,referrer?.id??null,identity.userId,identity.email.toLowerCase()),
       audit(db,id,'join',isOwner?'創設者が参加登録しました。':`${displayName}さんが参加を申し込みました。`,at,'EXISTS (SELECT 1 FROM members WHERE id=?)',[id]),
     ]);
-    if (!results[0].meta.changes) throw new DaoError('現在は参加受付を一時停止しています。',409);
+    if (!results[0].meta.changes) throw new DaoError('参加受付または紹介者の状態が更新されました。紹介コードと運営状態を確認してください。',409);
     return {ok:true};
   }
 
@@ -132,11 +196,34 @@ export async function performDaoAction(db: D1Database, identity: Identity, owner
     if (target.status !== 'pending') throw new DaoError('確認待ちの会員のみ承認できます。',409);
     const reviewed = flag(body.guardianReviewed,'保護者同意の確認');
     if (target.age_band !== 'adult' && !reviewed) throw new DaoError('未成年者の正式登録には、運営側で保護者同意を確認してください。');
+    const code=crypto.randomUUID().replaceAll('-','').slice(0,16);
     const results=await db.batch([
-      db.prepare("UPDATE members SET status='active',verified_at=?,guardian_verified=? WHERE id=? AND status='pending'").bind(at,reviewed?1:0,id),
-      audit(db,actor.id,'verify_member',`${target.display_name}さんの会員確認が完了しました。`,at,"changes()=1 AND EXISTS (SELECT 1 FROM members WHERE id=? AND status='active' AND verified_at=?)",[id,at]),
+      db.prepare(`WITH next AS MATERIALIZED (SELECT COALESCE(MAX(registration_number),0)+1 rank FROM members),
+        entitlement AS MATERIALIZED (SELECT rank,CASE WHEN rank<=100 THEN 500 WHEN rank<=1000 THEN 300 ELSE 100 END amount FROM next),
+        reserved AS MATERIALIZED (SELECT ${acquisitionCommitted} amount)
+        UPDATE members SET status='active',verified_at=?,guardian_verified=?,registration_number=(SELECT rank FROM entitlement),
+          joining_amount=(SELECT amount FROM entitlement),referral_code=?
+        WHERE id=? AND status='pending' AND is_founder=0 AND registration_number IS NULL
+          AND (SELECT amount FROM reserved)+(SELECT amount FROM entitlement)+CASE WHEN referrer_id IS NOT NULL THEN 50 ELSE 0 END<=${REWARD_POLICY.acquisitionPool}`)
+        .bind(at,reviewed?1:0,code,id),
+      audit(db,actor.id,'verify_member',`${target.display_name}さんの会員確認が完了しました。参加付与の権利を確定しました。`,at,"changes()=1 AND EXISTS (SELECT 1 FROM members WHERE id=? AND status='active' AND verified_at=?)",[id,at]),
     ]);
-    if(!results[0].meta.changes)throw new DaoError('会員の状態が更新されています。',409);
+    if(!results[0].meta.changes)throw new DaoError('会員の状態が更新されたか、参加・紹介の生涯枠2,000万PFTを予約できません。申込みは確認待ちのまま保持されます。',409);
+    await settleAcquisition(db,id,actor.id,now);
+    return {ok:true};
+  }
+
+  if (action === 'settleOnboarding') {
+    const actor=requireOwner(),id=identifier(body.memberId);
+    const target=await first(db,'SELECT * FROM members WHERE id=?',[id]);
+    if(!target)throw new DaoError('会員が見つかりません。',404);
+    if(target.is_founder||target.registration_number===null)throw new DaoError('正式な参加確認が完了した参加者のみ精算できます。',409);
+    if(await first(db,'SELECT 1 FROM acquisition_awards WHERE member_id=?',[id]))return {ok:true};
+    if(!await settleAcquisition(db,id,actor.id,now)) {
+      // A simultaneous retry may have completed the same immutable entitlement.
+      if(await first(db,'SELECT 1 FROM acquisition_awards WHERE member_id=?',[id]))return {ok:true};
+      throw new DaoError('運営開始・停止状態・月間または初年度の上限を確認してください。確定済みの付与は保留されています。',409);
+    }
     return {ok:true};
   }
 
@@ -228,9 +315,11 @@ export async function performDaoAction(db: D1Database, identity: Identity, owner
     if(!c)throw new DaoError('活動報告が見つかりません。',404);
     if(await first(db,'SELECT 1 FROM ledger WHERE contribution_id=?',[contributionId]))throw new DaoError('この活動には付与済みです。',409);
     const month=jstMonthBounds(now),year=firstYearBounds(settingsRow.launch_at);
-    const totals=await first(db,'SELECT COALESCE(SUM(amount),0) total,COALESCE(SUM(CASE WHEN created_at>=? AND created_at<? THEN amount ELSE 0 END),0) month_total,COALESCE(SUM(CASE WHEN created_at>=? AND created_at<? THEN amount ELSE 0 END),0) year_total FROM ledger',[month.start,month.end,year.start,year.end]);
+    const totals=await first(db,`SELECT COALESCE(SUM(amount),0) total,COALESCE(SUM(CASE WHEN created_at>=? AND created_at<? THEN amount ELSE 0 END),0) month_total,COALESCE(SUM(CASE WHEN created_at>=? AND created_at<? THEN amount ELSE 0 END),0) year_total,
+      COALESCE(SUM(CASE WHEN kind='contribution' THEN amount ELSE 0 END),0) contribution_total,
+      COALESCE(SUM(CASE WHEN kind='contribution' AND created_at>=? AND created_at<? THEN amount ELSE 0 END),0) contribution_year FROM (${allRewards})`,[month.start,month.end,year.start,year.end,year.start,year.end]);
     const inFirstYear=at>=year.start&&at<year.end;
-    const valid=validateGrant({amount,recipientIsOwner:!!c.is_founder||c.email.toLowerCase()===ownerEmail?.toLowerCase(),recipientVerified:c.member_status==='active',monthlyTotal:Number(totals?.month_total??0),firstYearTotal:Number(totals?.year_total??0),totalAwarded:Number(totals?.total??0),inFirstYear});
+    const valid=validateGrant({amount,recipientIsOwner:!!c.is_founder||c.email.toLowerCase()===ownerEmail?.trim().toLowerCase(),recipientVerified:c.member_status==='active',monthlyTotal:Number(totals?.month_total??0),firstYearTotal:Number(totals?.year_total??0),totalAwarded:Number(totals?.total??0),contributionTotal:Number(totals?.contribution_total??0),contributionFirstYear:Number(totals?.contribution_year??0),inFirstYear});
     if(!valid.ok)throw new DaoError(valid.error??'付与条件を満たしていません。',409);
     const id=uuid(),monthKey=new Date(now.getTime()+9*3600_000).toISOString().slice(0,7);
     const results=await db.batch([
@@ -239,10 +328,12 @@ export async function performDaoAction(db: D1Database, identity: Identity, owner
         WHERE c.id=? AND c.status='submitted' AND m.status='active' AND m.is_founder=0 AND LOWER(m.email)<>?
         AND ${running}
         AND NOT EXISTS(SELECT 1 FROM ledger WHERE contribution_id=c.id)
-        AND COALESCE((SELECT SUM(amount) FROM ledger),0)+?<=250000000
-        AND COALESCE((SELECT SUM(amount) FROM ledger WHERE created_at>=? AND created_at<?),0)+?<=1000000
-        AND (?=0 OR COALESCE((SELECT SUM(amount) FROM ledger WHERE created_at>=? AND created_at<?),0)+?<=10000000)`)
-        .bind(id,requestId,amount,reason,actor.id,at,monthKey,contributionId,ownerEmail?.toLowerCase()??'',amount,month.start,month.end,amount,inFirstYear?1:0,year.start,year.end,amount),
+        AND EXISTS(SELECT 1 FROM settings WHERE id=1 AND launch_at IS NOT NULL AND launch_at<=?)
+        AND COALESCE((SELECT SUM(amount) FROM ledger),0)+?<=${REWARD_POLICY.contributionPool}
+        AND COALESCE((SELECT SUM(amount) FROM (${allRewards}) WHERE created_at>=? AND created_at<?),0)+?<=${REWARD_POLICY.combinedMonth}
+        AND (?=0 OR (COALESCE((SELECT SUM(amount) FROM ledger WHERE created_at>=? AND created_at<?),0)+?<=${REWARD_POLICY.contributionFirstYear}
+          AND COALESCE((SELECT SUM(amount) FROM (${allRewards}) WHERE created_at>=? AND created_at<?),0)+?<=${REWARD_POLICY.combinedFirstYear}))`)
+        .bind(id,requestId,amount,reason,actor.id,at,monthKey,contributionId,ownerEmail?.trim().toLowerCase()??'',at,amount,month.start,month.end,amount,inFirstYear?1:0,year.start,year.end,amount,year.start,year.end,amount),
       db.prepare("UPDATE contributions SET status='recognized' WHERE id=? AND EXISTS(SELECT 1 FROM ledger WHERE id=?)").bind(contributionId,id),
       audit(db,actor.id,'award',`活動「${c.title}」に${amount.toLocaleString('ja-JP')} PFTを記録しました。理由：${reason}`,at,'EXISTS (SELECT 1 FROM ledger WHERE id=?)',[id]),
     ]);

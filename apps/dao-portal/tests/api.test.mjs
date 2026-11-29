@@ -121,3 +121,228 @@ test('expense records are owner-only and pause prevents member writes',async()=>
  await ok(owner,{action:'setPaused',paused:false,reason:'保守点検を完了しました。'});
  assert.equal((await ok(member)).settings.paused,false);
 });
+
+// Each v2 scenario starts from an empty database; no production records are used.
+async function reset() {
+ for (const table of ['activity','votes','electorate','ledger','acquisition_awards','contributions','proposals','expenses']) await db.prepare(`DELETE FROM ${table}`).run();
+ await db.prepare('UPDATE members SET referrer_id=NULL').run();
+ await db.prepare('DELETE FROM members').run();
+ await db.prepare('DELETE FROM settings').run();
+ await ok(owner,{action:'join',displayName:'創設者',bio:'',ageBand:'adult',guardianConsentDeclared:false});
+}
+const user = name => ({id:'v2-'+name,email:name+'@example.test'});
+async function join(who, referralCode) {
+ await ok(who,{action:'join',displayName:who.id,bio:'',ageBand:'adult',guardianConsentDeclared:false,...(referralCode?{referralCode}:{})});
+ return (await ok(who)).member;
+}
+async function verify(who) {
+ const m=(await ok(who)).member;
+ await ok(owner,{action:'verifyMember',memberId:m.id,guardianReviewed:false});
+ return (await ok(who)).member;
+}
+async function contribute(who, amount) {
+ const title='貢献 '+crypto.randomUUID();
+ await ok(who,{action:'submitContribution',title,body:'境界条件の独立した検証のための活動記録です。',category:'検証'});
+ const c=(await ok(who)).contributions.find(c=>c.title===title);
+ return {action:'award',contributionId:c.id,amount,reason:'実際の活動内容を確認しました。',requestId:crypto.randomUUID()};
+}
+async function launch(at) {
+ await ok(owner,{action:'startOperations'});
+ if(at)await db.prepare('UPDATE settings SET launch_at=?').bind(at).run();
+}
+const isoAgo = days => new Date(Date.now()-days*86400000).toISOString();
+const monthKey = at => new Date(new Date(at).getTime()+9*3600000).toISOString().slice(0,7);
+async function seedContributions(amount, memberId, at) {
+ const actor=(await ok(owner)).member.id;
+ const n=Math.ceil(amount/100000),prefix=crypto.randomUUID();
+ await db.prepare(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<?)
+ INSERT INTO contributions(id,member_id,title,body,category,status,created_at)
+ SELECT ?||x,?,'過去の実貢献','上限境界の既存台帳フィクスチャ','検証','recognized',? FROM n`).bind(n,prefix,memberId,at).run();
+ await db.prepare(`INSERT INTO ledger(id,request_id,member_id,contribution_id,amount,reason,actor_id,created_at,month_key)
+ SELECT id,id,member_id,id,CASE WHEN CAST(SUBSTR(id,?) AS INTEGER)=? THEN ? ELSE 100000 END,'過去の付与',?,?,? FROM contributions WHERE id LIKE ?`).bind(prefix.length+1,n,amount-(n-1)*100000,actor,at,monthKey(at),prefix+'%').run();
+}
+async function seedRank(rank,amount=100) {
+ const id='rank-'+crypto.randomUUID(),at=isoAgo(50);
+ await db.prepare(`INSERT INTO members(id,user_id,email,display_name,age_band,status,joined_at,verified_at,registration_number,joining_amount,referral_code)
+ VALUES (?,?,?,'既存参加者','adult','active',?,?,?,?,?)`).bind(id,id,id+'@example.test',at,at,rank,amount,crypto.randomUUID().replaceAll('-','').slice(0,16)).run();
+ return id;
+}
+async function seedAcquisition(amount, at, paid=true) {
+ // Aggregate fixture uses valid persisted reward amounts; it deliberately does not
+ // replay tens of thousands of HTTP registrations to exercise the SQL budget guard.
+ assert.equal(amount%500,0);
+ const n=amount/500,prefix='seed-'+crypto.randomUUID(),actor=(await ok(owner)).member.id;
+ await db.prepare(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<?)
+ INSERT INTO members(id,user_id,email,display_name,age_band,status,joined_at,verified_at,registration_number,joining_amount)
+ SELECT ?||x,?||x,?||x||'@example.test','既存参加者','adult','active',?,?,10000+x,500 FROM n`).bind(n,prefix,prefix,prefix,at,at).run();
+ if(paid)await db.prepare(`INSERT INTO acquisition_awards(id,member_id,referrer_id,joining_amount,referral_amount,actor_id,created_at,month_key)
+ SELECT id,id,NULL,joining_amount,0,?,?,? FROM members WHERE id LIKE ?`).bind(actor,at,monthKey(at),prefix+'%').run();
+}
+
+test('participation and direct referral rewards settle once, without exposing referral links',async()=>{
+ await reset();await launch();
+ const a=user('ref-a'),b=user('ref-b'),c=user('ref-c');
+ await join(a);const am=await verify(a);assert.equal(am.registrationNumber,1);assert.equal(am.joiningAmount,500);assert.equal(am.balance,500);assert.match(am.referralCode,/^[a-f0-9]{16}$/);
+ await join(b,am.referralCode.toUpperCase());const bm=await verify(b);
+ assert.equal(bm.balance,500);assert.equal((await ok(a)).member.balance,550);assert.equal((await ok(a)).member.referralCount,1);
+ await join(c,bm.referralCode);await verify(c);
+ assert.equal((await ok(a)).member.balance,550);assert.equal((await ok(b)).member.balance,550);
+ await Promise.all([0,1].map(()=>ok(owner,{action:'settleOnboarding',memberId:bm.id})));
+ assert.equal((await ok(b)).member.balance,550);
+ const pub=await ok(null);assert.equal(pub.stats.awardedTotal,1600);
+ for(const secret of [am.referralCode,bm.referralCode,'referrerName','referralCode',a.email])assert(!JSON.stringify(pub).includes(secret));
+ const joining=pub.ledger.filter(l=>l.kind==='joining'),referrals=pub.ledger.filter(l=>l.kind==='referral');
+ assert.equal(joining.length,3);assert.equal(referrals.length,2);
+ const suffix=id=>id.slice(id.indexOf(':')+1);
+ assert(!joining.some(j=>referrals.some(r=>suffix(j.id)===suffix(r.id))));
+ assert.equal((await call(a,{action:'settleOnboarding',memberId:bm.id})).status,403);
+});
+
+test('unknown, founder, pending and suspended inviter codes are refused, and registration is immutable',async()=>{
+ await reset();await launch();
+ const candidate=user('invalid-ref');
+ const payload={action:'join',displayName:'申込者',bio:'',ageBand:'adult',guardianConsentDeclared:false};
+ assert((await call(candidate,{...payload,referralCode:'deadbeefdeadbeef'})).status>=400);
+ const founder=(await ok(owner)).member;assert.equal(founder.onboardingStatus,'not_applicable');assert.equal(founder.registrationNumber,null);
+ await db.prepare('UPDATE members SET referral_code=? WHERE id=?').bind('aaaaaaaaaaaaaaaa',founder.id).run();
+ assert((await call(candidate,{...payload,referralCode:'aaaaaaaaaaaaaaaa'})).status>=400);
+ const a=user('pending-inviter');await join(a);const pending=(await ok(a)).member;
+ await db.prepare('UPDATE members SET referral_code=? WHERE id=?').bind('bbbbbbbbbbbbbbbb',pending.id).run();
+ assert((await call(candidate,{...payload,referralCode:'bbbbbbbbbbbbbbbb'})).status>=400);
+ const am=await verify(a);await db.prepare("UPDATE members SET status='suspended' WHERE id=?").bind(am.id).run();
+ assert((await call(candidate,{...payload,referralCode:am.referralCode})).status>=400);
+ await db.prepare("UPDATE members SET status='active' WHERE id=?").bind(am.id).run();
+ const duplicate={id:'different-id',email:a.email};assert((await call(duplicate,{...payload,referralCode:am.referralCode})).status>=400);
+ await join(candidate,am.referralCode);
+ assert.equal((await call(candidate,{...payload,referralCode:''})).status,409);
+ assert.equal((await ok(candidate)).member.referrerName,am.displayName);
+});
+
+test('verified order fixes ranks across concurrent approvals and tier boundaries',async()=>{
+ await reset();await launch();
+ const first=user('first-rank');await join(first);assert.equal((await ok(first)).member.registrationNumber,null);assert.equal((await verify(first)).registrationNumber,1);
+ await seedRank(98,500);
+ const users=[user('rank99'),user('rank100'),user('rank101')];for(const u of users)await join(u);
+ const results=await Promise.all([verify(users[1]),verify(users[0])]);assert.deepEqual(results.map(m=>m.registrationNumber).sort((a,b)=>a-b),[99,100]);assert(results.every(m=>m.joiningAmount===500));
+ assert.equal((await verify(users[2])).joiningAmount,300);
+ await seedRank(999,300);
+ for(const [label,rank,amount] of [['rank1000',1000,300],['rank1001',1001,100]]){
+  const u=user(label);await join(u);const m=await verify(u);assert.equal(m.registrationNumber,rank);assert.equal(m.joiningAmount,amount);
+  assert.equal((await call(owner,{action:'verifyMember',memberId:m.id,guardianReviewed:false})).status,409);
+  assert.equal((await ok(u)).member.registrationNumber,rank);
+ }
+});
+
+test('prelaunch and paused approvals reserve entitlements until an idempotent owner settlement',async()=>{
+ await reset();const a=user('prelaunch'),b=user('paused');await join(a);const am=await verify(a);
+ assert.equal(am.balance,0);assert.equal(am.joiningAmount,500);assert.equal(am.onboardingStatus,'pending');
+ assert.equal((await ok(owner)).rewards.acquisitionCommitted,500);
+ await launch();await join(b);await ok(owner,{action:'setPaused',paused:true,reason:'保守点検のため停止します。'});
+ const bm=await verify(b);assert.equal(bm.status,'active');assert.equal(bm.balance,0);
+ await call(owner,{action:'settleOnboarding',memberId:am.id});assert.equal((await ok(a)).member.balance,0);
+ await ok(owner,{action:'setPaused',paused:false,reason:'点検完了のため再開します。'});
+ await Promise.all([am,am,bm].map(m=>ok(owner,{action:'settleOnboarding',memberId:m.id})));
+ const s=await ok(owner);assert.equal(s.rewards.acquisitionTotal,1000);assert.equal(s.rewards.acquisitionPending,0);assert.equal(s.rewards.pendingOnboardingCount,0);
+ assert.equal((await ok(a)).member.registrationNumber,1);
+ const c=user('suspended-after-verification');await join(c,am.referralCode);
+ await ok(owner,{action:'setPaused',paused:true,reason:'確定済み紹介の保留を検証します。'});
+ const cm=await verify(c);
+ await db.prepare("UPDATE members SET status='suspended' WHERE id=?").bind(am.id).run();
+ await ok(owner,{action:'setPaused',paused:false,reason:'紹介者状態の確認を再開します。'});
+ assert.equal((await call(owner,{action:'settleOnboarding',memberId:cm.id})).status,409);
+ let reserved=await ok(owner);assert.equal(reserved.rewards.acquisitionTotal,1000);assert.equal(reserved.rewards.acquisitionCommitted,1550);
+ assert.equal((await ok(c)).member.balance,0);
+ await db.prepare("UPDATE members SET status='active' WHERE id=?").bind(am.id).run();
+ await ok(owner,{action:'settleOnboarding',memberId:cm.id});
+ reserved=await ok(owner);assert.equal(reserved.rewards.acquisitionTotal,1550);assert.equal(reserved.rewards.acquisitionPending,0);
+ assert.equal((await ok(c)).member.balance,500);assert.equal((await ok(a)).member.balance,550);
+});
+
+test('contribution and referral settlement compete for one combined monthly allowance atomically',async()=>{
+ await reset();await launch();const a=user('monthly-a'),b=user('monthly-b');await join(a);const am=await verify(a);
+ await seedContributions(998950,am.id,new Date().toISOString());
+ await join(b,am.referralCode);await ok(owner,{action:'setPaused',paused:true,reason:'同時更新の検証準備です。'});const bm=await verify(b);
+ await ok(owner,{action:'setPaused',paused:false,reason:'同時更新の検証を開始します。'});
+ const grant=await contribute(a,550);
+ const responses=await Promise.all([call(owner,grant),call(owner,{action:'settleOnboarding',memberId:bm.id})]);
+ assert(responses.every(r=>[200,409].includes(r.status)));
+ const s=await ok(owner);assert.equal(s.stats.awardedMonth,1000000);
+ const paid=(await ok(b)).member.onboardingStatus==='credited';
+ assert.equal(s.rewards.acquisitionTotal,paid?1050:500);
+ assert.equal(s.rewards.contributionTotal,paid?998950:999500);
+ assert.equal(s.rewards.acquisitionCommitted,1050);
+});
+
+test('first-year acquisition ceiling defers a fixed entitlement without consuming the contribution budget',async()=>{
+ await reset();await launch(isoAgo(100));await seedAcquisition(1999500,isoAgo(40));
+ const a=user('year-acq-a'),b=user('year-acq-b');await join(a);const am=await verify(a);
+ // Fixture uses historical ranks beyond 1000, so the current reward is 100.
+ assert.equal(am.joiningAmount,100);assert.equal(am.balance,100);
+ await seedContributions(400,am.id,new Date().toISOString());
+ for(let i=0;i<4;i++){const u=user('year-fill-'+i);await join(u);await verify(u);}
+ assert.equal((await ok(owner)).rewards.acquisitionFirstYear,2000000);
+ await join(b);const bm=await verify(b);assert.equal(bm.onboardingStatus,'pending');assert.equal(bm.balance,0);assert.equal(bm.joiningAmount,100);
+ const s=await ok(owner);assert.equal(s.rewards.contributionFirstYear,400);assert.equal(s.rewards.firstYearTotal,2000400);assert.equal(s.rewards.acquisitionPending,100);
+ await db.prepare('UPDATE settings SET launch_at=?').bind(isoAgo(400)).run();await ok(owner,{action:'settleOnboarding',memberId:bm.id});assert.equal((await ok(b)).member.balance,100);
+});
+
+test('first-year contribution ceiling cannot consume the acquisition allocation',async()=>{
+ await reset();await launch(isoAgo(100));const a=user('year-contrib');await join(a);const am=await verify(a);
+ await seedContributions(7999999,am.id,isoAgo(40));
+ await ok(owner,await contribute(a,1));assert.equal((await ok(owner)).rewards.contributionFirstYear,8000000);
+ assert.equal((await call(owner,await contribute(a,1))).status,409);
+ const b=user('year-still-join');await join(b);assert.equal((await verify(b)).balance,500);
+ assert.equal((await ok(owner)).rewards.firstYearTotal,8001000);
+});
+
+test('lifetime contribution ceiling excludes participant adjustment reserves',async()=>{
+ await reset();await launch(isoAgo(400));const a=user('lifetime-contrib');await join(a);const am=await verify(a);
+ await seedContributions(199999999,am.id,isoAgo(40));await ok(owner,await contribute(a,1));
+ assert.equal((await ok(owner)).rewards.contributionTotal,200000000);
+ assert.equal((await call(owner,await contribute(a,1))).status,409);
+});
+
+test('lifetime acquisition reservation includes unpaid rewards and blocks concurrent overcommit',async()=>{
+ await reset();await seedAcquisition(19999500,isoAgo(40),false);
+ // A paid historical reward and the unpaid entitlements reserve the same finite pool.
+ const actor=(await ok(owner)).member.id;
+ await db.prepare("INSERT INTO acquisition_awards(id,member_id,joining_amount,referral_amount,actor_id,created_at,month_key) SELECT id,id,joining_amount,0,?,?,? FROM members WHERE registration_number IS NOT NULL LIMIT 1").bind(actor,isoAgo(40),monthKey(isoAgo(40))).run();
+ let s=await ok(owner);assert.equal(s.rewards.acquisitionTotal,500);assert.equal(s.rewards.acquisitionCommitted,19999500);assert.equal(s.rewards.reviewDue,true);
+ const people=[];for(let i=0;i<8;i++){const u=user('reservation-'+i);const m=await join(u);people.push({u,m});}
+ const results=await Promise.all(people.map(({m})=>call(owner,{action:'verifyMember',memberId:m.id,guardianReviewed:false})));
+ assert.equal(results.filter(r=>r.status===200).length,5);assert.equal(results.filter(r=>r.status===409).length,3);
+ s=await ok(owner);assert.equal(s.rewards.acquisitionCommitted,20000000);assert.equal(s.rewards.acquisitionTotal,500);
+ const denied=people[results.findIndex(r=>r.status===409)];assert.equal((await ok(denied.u)).member.status,'pending');assert.equal((await ok(denied.u)).member.registrationNumber,null);
+ await join(user('application-after-cap')); // Registration stays open even at the reward ceiling.
+});
+
+test('acquisition paid history and annual anniversary trigger review without changing rewards',async()=>{
+ await reset();await launch(isoAgo(400));const a=user('annual-review');await join(a);const am=await verify(a);
+ let s=await ok(owner);assert.equal(s.rewards.reviewDue,true);assert(s.rewards.annualReviewAt);assert(s.rewards.reviewReasons.length>0);
+ await seedAcquisition(14000000,isoAgo(40));
+ s=await ok(owner);assert.equal(s.rewards.acquisitionTotal,14000500);assert.equal(s.rewards.acquisitionCommitted,14000500);assert.equal(s.rewards.reviewDue,true);
+ assert.equal((await ok(a)).member.joiningAmount,am.joiningAmount);
+});
+
+test('migration preserves legacy contributions and assigns deterministic non-founder ranks without issuing rewards',async()=>{
+ const legacy=new Miniflare({modules:true,script:'export default {fetch(){return new Response("ok")}}',compatibilityDate:'2026-05-15',d1Databases:['DB']});
+ try{
+  const old=await legacy.getD1Database('DB');
+  const files=(await readdir('drizzle')).filter(f=>f.endsWith('.sql')).sort();
+  for(const sql of (await readFile('drizzle/'+files[0],'utf8')).split('--> statement-breakpoint'))if(sql.trim())await old.prepare(sql.trim()).run();
+  for(const [id,founder,verified] of [['owner',1,'2026-01-01T00:00:00.000Z'],['member-b',0,'2026-01-03T00:00:00.000Z'],['member-a',0,'2026-01-02T00:00:00.000Z'],['member-c',0,'2026-01-04T00:00:00.000Z'],['pending',0,null]]){
+   await old.prepare("INSERT INTO members(id,user_id,email,display_name,age_band,is_founder,status,joined_at,verified_at) VALUES(?,?,?,?,'adult',?,?,?,?)").bind(id,id,id+'@example.test',id,founder,verified?'active':'pending','2026-01-01T00:00:00.000Z',verified).run();
+  }
+  await old.prepare("UPDATE members SET status='suspended' WHERE id='member-c'").run();
+  await old.prepare("INSERT INTO contributions(id,member_id,title,body,category,status,created_at) VALUES('old-c','member-a','過去の活動','過去の活動記録です','検証','recognized','2026-01-05T00:00:00.000Z')").run();
+  await old.prepare("INSERT INTO ledger(id,request_id,member_id,contribution_id,amount,reason,actor_id,created_at,month_key) VALUES('old-l','old-r','member-a','old-c',1200,'過去の付与','owner','2026-01-05T00:00:00.000Z','2026-01')").run();
+  for(const file of files.slice(1))for(const sql of (await readFile('drizzle/'+file,'utf8')).split('--> statement-breakpoint'))if(sql.trim())await old.prepare(sql.trim()).run();
+  const migrated=(await old.prepare('SELECT * FROM members ORDER BY id').all()).results;
+  assert.equal(migrated.find(m=>m.id==='member-a').registration_number,1);assert.equal(migrated.find(m=>m.id==='member-b').registration_number,2);
+  assert.equal(migrated.find(m=>m.id==='member-c').registration_number,3);assert.equal(migrated.find(m=>m.id==='member-c').status,'suspended');
+  assert.equal(migrated.find(m=>m.id==='owner').registration_number,null);assert.equal(migrated.find(m=>m.id==='pending').registration_number,null);
+  assert.equal(migrated.find(m=>m.id==='member-a').joining_amount,500);
+  assert.equal((await old.prepare('SELECT SUM(amount) total FROM ledger').first()).total,1200);
+  assert.equal((await old.prepare('SELECT COUNT(*) n FROM acquisition_awards').first()).n,0);
+ }finally{await legacy.dispose();}
+});
