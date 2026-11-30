@@ -904,3 +904,7 @@ select { appearance: none; padding-right: 40px; background-image: url("data:imag
   .rules-document-section h2 { font-size: 1.15rem; }
   .rules-document-table th, .rules-document-table td { padding: 10px; }
 }
+
+.header-profile { border: 0; background: transparent; color: inherit; cursor: pointer; min-height: 44px; padding: 4px; }
+.header-join { display: flex; align-items: center; gap: 8px; }
+.account-dialog > p { margin-bottom: 20px; line-height: 1.85; }

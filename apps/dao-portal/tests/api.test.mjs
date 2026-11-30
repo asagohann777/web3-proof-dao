@@ -17,10 +17,11 @@ async function call(who, body, extraHeaders={}) {
 async function ok(who,body){const r=await call(who,body);assert.equal(r.status,200,JSON.stringify(r.data));return r.data;}
 before(async()=>{
  const built=await build({stdin:{contents:'import { GET, POST } from "./app/api/dao/route.ts"; export default {fetch(request){return request.method === "GET" ? GET(request) : POST(request)}};',resolveDir:process.cwd(),sourcefile:'test-entry.ts'},bundle:true,format:'esm',platform:'browser',target:'es2022',external:['cloudflare:workers'],write:false});
- mf=new Miniflare({modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:['DB'],bindings:{DAO_OWNER_EMAIL:owner.email}});
+ mf=new Miniflare({modules:true,script:built.outputFiles[0].text,compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],d1Databases:['DB'],cf:false,bindings:{DAO_OWNER_EMAIL:owner.email}});
  db=await mf.getD1Database('DB');
  for(const file of (await readdir('drizzle')).filter(f=>f.endsWith('.sql')).sort()){
-  for(const sql of (await readFile('drizzle/'+file,'utf8')).split('--> statement-breakpoint')) if(sql.trim())await db.prepare(sql.trim()).run();
+  const statements=(await readFile('drizzle/'+file,'utf8')).split('--> statement-breakpoint').filter(sql=>sql.trim()).map(sql=>db.prepare(sql.trim()));
+  await db.batch(statements);
  }
 });
 after(async()=>{await mf?.dispose();});
@@ -163,8 +164,8 @@ async function seedContributions(amount, memberId, at) {
 }
 async function seedRank(rank,amount=100) {
  const id='rank-'+crypto.randomUUID(),at=isoAgo(50);
- await db.prepare(`INSERT INTO members(id,user_id,email,display_name,age_band,status,joined_at,verified_at,registration_number,joining_amount,referral_code)
- VALUES (?,?,?,'既存参加者','adult','active',?,?,?,?,?)`).bind(id,id,id+'@example.test',at,at,rank,amount,crypto.randomUUID().replaceAll('-','').slice(0,16)).run();
+ await db.prepare(`INSERT INTO members(id,user_id,login_key,email,display_name,age_band,status,joined_at,verified_at,registration_number,joining_amount,referral_code)
+ VALUES (?,?,?,?,'既存参加者','adult','active',?,?,?,?,?)`).bind(id,id,'key:'+id,id+'@example.test',at,at,rank,amount,crypto.randomUUID().replaceAll('-','').slice(0,16)).run();
  return id;
 }
 async function seedAcquisition(amount, at, paid=true) {
@@ -173,8 +174,8 @@ async function seedAcquisition(amount, at, paid=true) {
  assert.equal(amount%500,0);
  const n=amount/500,prefix='seed-'+crypto.randomUUID(),actor=(await ok(owner)).member.id;
  await db.prepare(`WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM n WHERE x<?)
- INSERT INTO members(id,user_id,email,display_name,age_band,status,joined_at,verified_at,registration_number,joining_amount)
- SELECT ?||x,?||x,?||x||'@example.test','既存参加者','adult','active',?,?,10000+x,500 FROM n`).bind(n,prefix,prefix,prefix,at,at).run();
+ INSERT INTO members(id,user_id,login_key,email,display_name,age_band,status,joined_at,verified_at,registration_number,joining_amount)
+ SELECT ?||x,?||x,'key:'||?||x,?||x||'@example.test','既存参加者','adult','active',?,?,10000+x,500 FROM n`).bind(n,prefix,prefix,prefix,prefix,at,at).run();
  if(paid)await db.prepare(`INSERT INTO acquisition_awards(id,member_id,referrer_id,joining_amount,referral_amount,actor_id,created_at,month_key)
  SELECT id,id,NULL,joining_amount,0,?,?,? FROM members WHERE id LIKE ?`).bind(actor,at,monthKey(at),prefix+'%').run();
 }
@@ -418,11 +419,11 @@ test('acquisition paid history and annual anniversary trigger review without cha
 });
 
 test('migration preserves legacy contributions and assigns deterministic non-founder ranks without issuing rewards',async()=>{
- const legacy=new Miniflare({modules:true,script:'export default {fetch(){return new Response("ok")}}',compatibilityDate:'2026-05-15',d1Databases:['DB']});
+ const legacy=new Miniflare({modules:true,script:'export default {fetch(){return new Response("ok")}}',compatibilityDate:'2026-05-15',d1Databases:['DB'],cf:false});
  try{
   const old=await legacy.getD1Database('DB');
   const files=(await readdir('drizzle')).filter(f=>f.endsWith('.sql')).sort();
-  for(const sql of (await readFile('drizzle/'+files[0],'utf8')).split('--> statement-breakpoint'))if(sql.trim())await old.prepare(sql.trim()).run();
+  await old.batch((await readFile('drizzle/'+files[0],'utf8')).split('--> statement-breakpoint').filter(sql=>sql.trim()).map(sql=>old.prepare(sql.trim())));
   for(const [id,founder,verified] of [['owner',1,'2026-01-01T00:00:00.000Z'],['member-b',0,'2026-01-03T00:00:00.000Z'],['member-a',0,'2026-01-02T00:00:00.000Z'],['member-c',0,'2026-01-04T00:00:00.000Z'],['pending',0,null]]){
    await old.prepare("INSERT INTO members(id,user_id,email,display_name,age_band,is_founder,status,joined_at,verified_at) VALUES(?,?,?,?,'adult',?,?,?,?)").bind(id,id,id+'@example.test',id,founder,verified?'active':'pending','2026-01-01T00:00:00.000Z',verified).run();
   }
@@ -431,7 +432,7 @@ test('migration preserves legacy contributions and assigns deterministic non-fou
   await old.prepare("UPDATE members SET age_band='17' WHERE id='member-b'").run();
   await old.prepare("INSERT INTO contributions(id,member_id,title,body,category,status,created_at) VALUES('old-c','member-a','過去の活動','過去の活動記録です','検証','recognized','2026-01-05T00:00:00.000Z')").run();
   await old.prepare("INSERT INTO ledger(id,request_id,member_id,contribution_id,amount,reason,actor_id,created_at,month_key) VALUES('old-l','old-r','member-a','old-c',1200,'過去の付与','owner','2026-01-05T00:00:00.000Z','2026-01')").run();
-  for(const file of files.slice(1))for(const sql of (await readFile('drizzle/'+file,'utf8')).split('--> statement-breakpoint'))if(sql.trim())await old.prepare(sql.trim()).run();
+  for(const file of files.slice(1))await old.batch((await readFile('drizzle/'+file,'utf8')).split('--> statement-breakpoint').filter(sql=>sql.trim()).map(sql=>old.prepare(sql.trim())));
   const migrated=(await old.prepare('SELECT * FROM members ORDER BY id').all()).results;
   assert.equal(migrated.find(m=>m.id==='member-a').registration_number,1);assert.equal(migrated.find(m=>m.id==='member-b').registration_number,2);
   assert.equal(migrated.find(m=>m.id==='member-c').registration_number,3);assert.equal(migrated.find(m=>m.id==='member-c').status,'suspended');

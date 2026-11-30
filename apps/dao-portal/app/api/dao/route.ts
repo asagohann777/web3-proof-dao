@@ -1,8 +1,9 @@
 import { env } from 'cloudflare:workers';
-import { DaoError, getDaoState, performDaoAction, type Identity } from '@/lib/dao-service';
+import { resolveDaoIdentity, type AuthEnvironment } from '@/lib/auth-service';
+import { DaoError, getDaoState, performDaoAction } from '@/lib/dao-service';
 
 export const dynamic = 'force-dynamic';
-const runtime = env as typeof env & { DAO_OWNER_EMAIL?: string };
+const runtime = env as typeof env & AuthEnvironment & { DAO_OWNER_EMAIL?: string };
 const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Vary': 'Cookie', 'X-Content-Type-Options': 'nosniff' };
 function reply(data: unknown, status = 200) { return new Response(JSON.stringify(data), { status, headers }); }
 async function readBoundedBody(request: Request): Promise<string> {
@@ -21,11 +22,6 @@ async function readBoundedBody(request: Request): Promise<string> {
   for(const chunk of chunks){joined.set(chunk,offset);offset+=chunk.byteLength;}
   return new TextDecoder().decode(joined);
 }
-function identity(request: Request): Identity {
-  const userId=request.headers.get('oai-authenticated-user-id');
-  const email=request.headers.get('oai-authenticated-user-email');
-  return userId && email ? {userId,email} : null;
-}
 function fail(error: unknown) {
   if(error instanceof DaoError)return reply({error:error.message},error.status);
   // Do not return private database, identity, SQL, or environment details to clients.
@@ -36,7 +32,7 @@ function fail(error: unknown) {
 export async function GET(request: Request) {
   try {
     if(!runtime.DB)return reply({error:'データベースの準備が完了していません。'},503);
-    return reply(await getDaoState(runtime.DB,identity(request),runtime.DAO_OWNER_EMAIL));
+    return reply(await getDaoState(runtime.DB,await resolveDaoIdentity(runtime.DB,request,runtime),runtime.DAO_OWNER_EMAIL));
   } catch(e) { return fail(e); }
 }
 export async function POST(request: Request) {
@@ -50,6 +46,6 @@ export async function POST(request: Request) {
     const text=await readBoundedBody(request);
     let body:unknown;
     try{body=JSON.parse(text);}catch{return reply({error:'送信内容を読み取れませんでした。'},400);}
-    return reply(await performDaoAction(runtime.DB,identity(request),runtime.DAO_OWNER_EMAIL,body));
+    return reply(await performDaoAction(runtime.DB,await resolveDaoIdentity(runtime.DB,request,runtime),runtime.DAO_OWNER_EMAIL,body));
   } catch(e) { return fail(e); }
 }

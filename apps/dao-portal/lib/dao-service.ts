@@ -2,7 +2,7 @@ import { REWARD_POLICY } from './rewards';
 import type { DaoAction, DaoState, Member } from './types';
 import { proposalOutcome, jstMonthBounds, firstYearBounds, validateGrant, voteWindowOpen } from './rules';
 
-export type Identity = { userId: string; email: string } | null;
+export type Identity = { userId: string; email: string | null; authMethod: 'chatgpt' | 'email' | 'google' | 'line' } | null;
 export class DaoError extends Error {
   constructor(message: string, public status = 400) { super(message); }
 }
@@ -11,7 +11,9 @@ type Row = Record<string, any>;
 const minimumAgeConfirmed = (member: Row) => member.age_band === '17' || member.age_band === 'adult' || !!member.minimum_age_confirmed;
 const ageEligibleSql = (alias: string) => `(${alias}.age_band IN ('17','adult') OR ${alias}.minimum_age_confirmed=1)`;
 const uuid = () => crypto.randomUUID();
-const owner = (identity: Identity, email?: string) => !!identity && !!email?.trim() && identity.email.toLowerCase() === email.trim().toLowerCase();
+// Legacy contact addresses remain in login_key after the non-destructive schema rename.
+const memberEmailSql = (alias: string) => `COALESCE(${alias}.email,CASE WHEN instr(${alias}.login_key,'@')>0 THEN ${alias}.login_key END)`;
+const owner = (identity: Identity, email?: string) => !!identity && identity.authMethod === 'chatgpt' && !!identity.email && !!email?.trim() && identity.email.toLowerCase() === email.trim().toLowerCase();
 const clean = (value: unknown, name: string, min = 1, max = 200): string => {
   if (typeof value !== 'string') throw new DaoError(`${name}を入力してください。`);
   const s = value.trim();
@@ -130,7 +132,7 @@ export async function getDaoState(db: D1Database, identity: Identity, ownerEmail
   if(committed>=REWARD_POLICY.acquisitionReviewAt)reviewReasons.push('参加・紹介の確定済み権利が生涯枠の70%に達しています。');
   if(year&&now.toISOString()>=year.end)reviewReasons.push('運営開始から1年が経過しています。年次の制度確認が必要です。');
   return {
-    identity: { authenticated: !!identity, isOwner }, member: me ? toMember(me, true) : null,
+    identity: { authenticated: !!identity, isOwner, method: identity?.authMethod ?? null }, member: me ? toMember(me, true) : null,
     members: ms.map(m => toMember(m, isOwner)),
     proposals: ps.map(p => ({ id:p.id, title:p.title, body:p.body, category:p.category, kind:p.kind, status:p.status, authorName:p.author_name, createdAt:p.created_at, openedAt:p.opened_at, closesAt:p.closes_at, electorateCount:p.electorate_count, yes:p.yes_count, no:p.no_count, abstain:p.abstain_count, myVote:p.my_vote ?? null, eligible:!!p.eligible && me?.status==='active' && minimumAgeConfirmed(me), decisionReason:p.decision_reason })),
     contributions: cs.map(c=>({id:c.id,memberId:c.member_id,memberName:c.member_name,title:c.title,body:c.body,category:c.category,status:c.status,createdAt:c.created_at,awardAmount:c.award_amount})),
@@ -171,6 +173,7 @@ export async function performDaoAction(db: D1Database, identity: Identity, owner
   if (action === 'join') {
     requireRunning();
     if (me) throw new DaoError('すでに参加登録されています。', 409);
+    if (!isOwner && identity.email && ownerEmail?.trim() && identity.email.toLowerCase() === ownerEmail.trim().toLowerCase()) throw new DaoError('創設者の参加登録にはChatGPTでログインしてください。', 403);
     const displayName = isOwner ? '荻原一彦（おじいちゃんコンビニ）' : clean(body.displayName, '公開名', 1, 48);
     const bio = clean(body.bio ?? '', '自己紹介', 0, 400);
     if (body.ageBand === 'under13') throw new DaoError('DAOへの参加は13歳以上の方が対象です。');
@@ -182,13 +185,13 @@ export async function performDaoAction(db: D1Database, identity: Identity, owner
     if (isOwner && ageBand !== 'adult') throw new DaoError('創設者の登録は18歳以上を選択してください。');
     const code=clean(body.referralCode??'', '紹介コード',0,40).toLowerCase();
     if(isOwner&&code)throw new DaoError('創設者は参加・紹介付与の対象外です。');
-    const referrer=code?await first(db,`SELECT id,email,user_id FROM members WHERE referral_code=? AND status='active' AND ${ageEligibleSql('members')} AND is_founder=0 AND registration_number IS NOT NULL`,[code]):null;
+    const referrer=code?await first(db,`SELECT id,${memberEmailSql('members')} email,user_id FROM members WHERE referral_code=? AND status='active' AND ${ageEligibleSql('members')} AND is_founder=0 AND registration_number IS NOT NULL`,[code]):null;
     if(code&&!referrer)throw new DaoError('紹介コードが無効です。確認済みの参加者のコードを入力してください。');
-    if(referrer&&(referrer.user_id===identity.userId||referrer.email.toLowerCase()===identity.email.toLowerCase()))throw new DaoError('自分自身は紹介できません。');
+    if(referrer&&(referrer.user_id===identity.userId||(!!referrer.email && !!identity.email && referrer.email.toLowerCase()===identity.email.toLowerCase())))throw new DaoError('自分自身は紹介できません。');
     const id = uuid();
     const results = await db.batch([
-      db.prepare(`INSERT INTO members (id,user_id,email,display_name,bio,age_band,minimum_age_confirmed,guardian_consent_declared,guardian_verified,is_founder,status,joined_at,verified_at,referrer_id) SELECT ?,?,?,?,?,?,1,?,0,?,?,?,?,? WHERE ${running} AND (? IS NULL OR EXISTS(SELECT 1 FROM members inviter WHERE inviter.id=? AND inviter.status='active' AND ${ageEligibleSql('inviter')} AND inviter.is_founder=0 AND inviter.registration_number IS NOT NULL AND inviter.user_id<>? AND LOWER(inviter.email)<>?))`)
-        .bind(id,identity.userId,identity.email.toLowerCase(),displayName,bio,storedAgeBand,consent?1:0,isOwner?1:0,isOwner?'active':'pending',at,isOwner?at:null,referrer?.id??null,referrer?.id??null,referrer?.id??null,identity.userId,identity.email.toLowerCase()),
+      db.prepare(`INSERT INTO members (id,user_id,login_key,email,display_name,bio,age_band,minimum_age_confirmed,guardian_consent_declared,guardian_verified,is_founder,status,joined_at,verified_at,referrer_id) SELECT ?,?,?,?,?,?,?,1,?,0,?,?,?,?,? WHERE ${running} AND (? IS NULL OR EXISTS(SELECT 1 FROM members inviter WHERE inviter.id=? AND inviter.status='active' AND ${ageEligibleSql('inviter')} AND inviter.is_founder=0 AND inviter.registration_number IS NOT NULL AND inviter.user_id<>? AND (${memberEmailSql('inviter')} IS NULL OR ? IS NULL OR LOWER(${memberEmailSql('inviter')})<>?)))`)
+        .bind(id,identity.userId,'key:'+id,identity.email?.toLowerCase() ?? null,displayName,bio,storedAgeBand,consent?1:0,isOwner?1:0,isOwner?'active':'pending',at,isOwner?at:null,referrer?.id??null,referrer?.id??null,referrer?.id??null,identity.userId,identity.email?.toLowerCase() ?? null,identity.email?.toLowerCase() ?? null),
       audit(db,id,'join',isOwner?'創設者が参加登録しました。':`${displayName}さんが参加を申し込みました。`,at,'EXISTS (SELECT 1 FROM members WHERE id=?)',[id]),
     ]);
     if (!results[0].meta.changes) throw new DaoError('参加受付または紹介者の状態が更新されました。紹介コードと運営状態を確認してください。',409);
@@ -329,7 +332,7 @@ export async function performDaoAction(db: D1Database, identity: Identity, owner
       if(existing.contribution_id===contributionId&&existing.amount===amount&&existing.reason===reason&&existing.actor_id===actor.id)return {ok:true};
       throw new DaoError('同じ送信識別子が別の記録に使われています。',409);
     }
-    const c=await first(db,'SELECT c.*,m.status member_status,m.is_founder,m.email,m.age_band,m.minimum_age_confirmed FROM contributions c JOIN members m ON m.id=c.member_id WHERE c.id=?',[contributionId]);
+    const c=await first(db,`SELECT c.*,m.status member_status,m.is_founder,${memberEmailSql('m')} email,m.age_band,m.minimum_age_confirmed FROM contributions c JOIN members m ON m.id=c.member_id WHERE c.id=?`,[contributionId]);
     if(!c)throw new DaoError('活動報告が見つかりません。',404);
     if(await first(db,'SELECT 1 FROM ledger WHERE contribution_id=?',[contributionId]))throw new DaoError('この活動には付与済みです。',409);
     const month=jstMonthBounds(now),year=firstYearBounds(settingsRow.launch_at);
@@ -337,13 +340,13 @@ export async function performDaoAction(db: D1Database, identity: Identity, owner
       COALESCE(SUM(CASE WHEN kind='contribution' THEN amount ELSE 0 END),0) contribution_total,
       COALESCE(SUM(CASE WHEN kind='contribution' AND created_at>=? AND created_at<? THEN amount ELSE 0 END),0) contribution_year FROM (${allRewards})`,[month.start,month.end,year.start,year.end,year.start,year.end]);
     const inFirstYear=at>=year.start&&at<year.end;
-    const valid=validateGrant({amount,recipientIsOwner:!!c.is_founder||c.email.toLowerCase()===ownerEmail?.trim().toLowerCase(),recipientVerified:c.member_status==='active'&&minimumAgeConfirmed(c),monthlyTotal:Number(totals?.month_total??0),firstYearTotal:Number(totals?.year_total??0),totalAwarded:Number(totals?.total??0),contributionTotal:Number(totals?.contribution_total??0),contributionFirstYear:Number(totals?.contribution_year??0),inFirstYear});
+    const valid=validateGrant({amount,recipientIsOwner:!!c.is_founder||(!!c.email&&c.email.toLowerCase()===ownerEmail?.trim().toLowerCase()),recipientVerified:c.member_status==='active'&&minimumAgeConfirmed(c),monthlyTotal:Number(totals?.month_total??0),firstYearTotal:Number(totals?.year_total??0),totalAwarded:Number(totals?.total??0),contributionTotal:Number(totals?.contribution_total??0),contributionFirstYear:Number(totals?.contribution_year??0),inFirstYear});
     if(!valid.ok)throw new DaoError(valid.error??'付与条件を満たしていません。',409);
     const id=uuid(),monthKey=new Date(now.getTime()+9*3600_000).toISOString().slice(0,7);
     const results=await db.batch([
       db.prepare(`INSERT INTO ledger (id,request_id,member_id,contribution_id,amount,reason,actor_id,created_at,month_key)
         SELECT ?,?,c.member_id,c.id,?,?,?,?,? FROM contributions c JOIN members m ON m.id=c.member_id
-        WHERE c.id=? AND c.status='submitted' AND m.status='active' AND ${ageEligibleSql('m')} AND m.is_founder=0 AND LOWER(m.email)<>?
+        WHERE c.id=? AND c.status='submitted' AND m.status='active' AND ${ageEligibleSql('m')} AND m.is_founder=0 AND (${memberEmailSql('m')} IS NULL OR LOWER(${memberEmailSql('m')})<>?)
         AND ${running}
         AND NOT EXISTS(SELECT 1 FROM ledger WHERE contribution_id=c.id)
         AND EXISTS(SELECT 1 FROM settings WHERE id=1 AND launch_at IS NOT NULL AND launch_at<=?)
