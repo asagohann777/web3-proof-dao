@@ -34,7 +34,86 @@
     証明くんコミュニティに参加する<br><span style="font-size:0.75em;">（無料）</span>
   </a>
   <p id="shomeikun-community-description" style="margin:14px 0 0; color:#444; font-size:18px; line-height:1.7;">意見・提案・投票で、<br>証明くんを一緒に育てる場所</p>
+  <div id="shomeikun-share" style="margin:24px auto 0; max-width:420px;">
+    <button id="shomeikun-share-button" type="button" aria-describedby="shomeikun-share-status">
+      <svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V3m-4 4 4-4 4 4M6 10H4v11h16V10h-2"/></svg>
+      <span>証明くんを紹介する</span>
+    </button>
+    <p id="shomeikun-share-status" role="status" aria-live="polite" aria-atomic="true" style="margin:10px 0 0; color:#405773; font-size:14px; line-height:1.6;"></p>
+    <div id="shomeikun-share-fallback" hidden>
+      <label for="shomeikun-share-text" style="display:block; margin:10px 0 6px; color:#405773; font-size:14px;">紹介文とURL</label>
+      <textarea id="shomeikun-share-text" readonly rows="5" style="box-sizing:border-box; width:100%; padding:12px; border:1px solid #97aec6; border-radius:8px; background:#fff; color:#18334f; font-size:16px; line-height:1.6;">写真・動画・音声・文章・PDFを登録できる無料アプリ「証明くん」。詳しくはこちら。
+https://tennchiai.com/</textarea>
+    </div>
+  </div>
 </nav>
+
+<style>
+  #shomeikun-share-button {
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    gap:10px;
+    box-sizing:border-box;
+    width:320px;
+    max-width:100%;
+    min-height:52px;
+    padding:12px 16px;
+    border:1px solid #97aec6;
+    border-radius:12px;
+    background:#fff;
+    color:#294d70;
+    font-family:Arial,'Hiragino Kaku Gothic ProN',Meiryo,sans-serif;
+    font-size:17px;
+    font-weight:600;
+    line-height:1.5;
+    cursor:pointer;
+  }
+  #shomeikun-share-button svg { flex-shrink:0; }
+  #shomeikun-share-button:hover { background:#edf4fc; border-color:#405773; }
+  #shomeikun-share-button:focus-visible { outline:3px solid #1565c0; outline-offset:4px; }
+  #shomeikun-share-button:disabled { opacity:0.65; cursor:wait; }
+</style>
+<script>
+  (function () {
+    var button = document.getElementById('shomeikun-share-button');
+    var status = document.getElementById('shomeikun-share-status');
+    var fallback = document.getElementById('shomeikun-share-fallback');
+    var text = document.getElementById('shomeikun-share-text');
+    var shareData = {
+      title: '証明くん｜天地愛プロジェクト',
+      text: '写真・動画・音声・文章・PDFを登録できる無料アプリ「証明くん」。詳しくはこちら。',
+      url: 'https://tennchiai.com/'
+    };
+
+    button.addEventListener('click', async function () {
+      button.disabled = true;
+      status.textContent = '';
+      fallback.hidden = true;
+      try {
+        if (typeof navigator.share === 'function') {
+          try {
+            await navigator.share(shareData);
+            return;
+          } catch (error) {
+            if (error && error.name === 'AbortError') return;
+          }
+        }
+        try {
+          await navigator.clipboard.writeText(shareData.text + '\n' + shareData.url);
+          status.textContent = '紹介文とURLをコピーしました。LINEやメールなどに貼り付けてお送りください。';
+        } catch (error) {
+          fallback.hidden = false;
+          status.textContent = '下の紹介文を選択してコピーし、お送りください。';
+          text.focus();
+          text.select();
+        }
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }());
+</script>
 
 <section id="continuous-proof-diagram" aria-labelledby="continuous-proof-diagram-title" style="margin:28px 0;">
   <h2 id="continuous-proof-diagram-title">継続証明の仕組み</h2>
